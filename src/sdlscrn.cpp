@@ -16,6 +16,9 @@ extern "C"
 #include "trace.h"
 #include "z80.h"
 }
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -426,6 +429,11 @@ void screen_init(bool width40, bool color)
 
     atexit(SDL_Quit);
 
+#ifdef __EMSCRIPTEN__
+    /* Leave the keys alone when something else on the page has the focus */
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+#endif
+
     SDL_CreateWindowAndRenderer(PX_WIDTH, PX_HEIGHT,
                                 SDL_WINDOW_SHOWN,
                                 &rscreen.window, &rscreen.renderer);
@@ -628,13 +636,8 @@ static int abc_keysym_from_unicode(int cp, int kshift)
  * a buffer of ABC bytes; keyboard_paste_poll() (CPU thread, driven by the
  * vsync tick) feeds them out one key at a time.
  */
-static void keyboard_paste_clipboard(void)
+static void keyboard_paste_text(const char* text)
 {
-    char* text = SDL_GetClipboardText();
-    if (!text || !*text) {
-        SDL_free(text);
-        return;
-    }
 
     /* Worst case one ABC byte per input byte */
     uint8_t* buf = (uint8_t*)malloc(SDL_strlen(text));
@@ -674,8 +677,6 @@ static void keyboard_paste_clipboard(void)
         }
     }
 
-    SDL_free(text);
-
     SDL_LockMutex(paste_mutex);
     free(paste_buf);
     if (n) {
@@ -691,6 +692,66 @@ static void keyboard_paste_clipboard(void)
     paste_timer = 0;
     SDL_UnlockMutex(paste_mutex);
 }
+
+static void keyboard_paste_clipboard(void)
+{
+    char* text = SDL_GetClipboardText();
+    if (text && *text)
+        keyboard_paste_text(text);
+    SDL_free(text);
+}
+
+#ifdef __EMSCRIPTEN__
+/*
+ * Called from the web page (emscripten_template.html), on the main thread.
+ */
+extern "C" {
+
+/* Type UTF-8 text on the emulated keyboard, replacing any still in progress */
+EMSCRIPTEN_KEEPALIVE void web_type(const char* text)
+{
+    keyboard_paste_text(text);
+}
+
+/* Is text from web_type() still being typed? */
+EMSCRIPTEN_KEEPALIVE int web_typing(void)
+{
+    SDL_LockMutex(paste_mutex);
+    const int typing = paste_buf != NULL;
+    SDL_UnlockMutex(paste_mutex);
+    return typing;
+}
+
+EMSCRIPTEN_KEEPALIVE void web_speed(double mhz)
+{
+    timer_set_speed(mhz);
+}
+
+EMSCRIPTEN_KEEPALIVE void web_reset(void)
+{
+    keyboard_paste_text("");
+    keyboard_up();
+    z80_reset();
+}
+
+/* How many rows of the ABC80's 40-column screen start with "ABC80 ", which is
+   BASIC's prompt; the page uses it to see when a command has finished. */
+EMSCRIPTEN_KEEPALIVE int web_prompts(void)
+{
+    static const char prompt[] = "ABC80 ";
+    int count = 0;
+
+    for (int y = 0; y < 24; y++) {
+        const int row = 0x7c00 + 5 * (y & 24) + 128 * (y & 7);
+        int x = 0;
+        while (prompt[x] && (mem_read(row + x) & 0x7f) == prompt[x])
+            x++;
+        count += !prompt[x];
+    }
+    return count;
+}
+}
+#endif
 
 static void keyboard_paste_poll(void)
 {

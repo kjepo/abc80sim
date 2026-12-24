@@ -15,6 +15,9 @@ if (NOT EMSCRIPTEN)
     set(SDL_IMAGE_LIB "SDL2_image::SDL2_image")
 else()
     set(SDL_IMAGE_LIB "")
+    if (NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release) # far too slow unoptimized
+    endif()
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -100,13 +103,20 @@ target_compile_options(emu PRIVATE ${FLAGS})
 
 if (DEFINED EMSCRIPTEN)
 	set(CMAKE_EXECUTABLE_SUFFIX ".html")
-    set(EM_COMPILE_FLAGS "--use-port=sdl2 --use-port=sdl2_image:formats=png -gsource-map -pthread")
-    set(EM_LINK_FLAGS "--use-port=sdl2 --use-port=sdl2_image:formats=png -gsource-map -pthread ")
+    set(EM_COMPILE_FLAGS "--use-port=sdl2 --use-port=sdl2_image:formats=png -pthread")
+    set(EM_LINK_FLAGS "${EM_COMPILE_FLAGS} -sPTHREAD_POOL_SIZE=2 -sINVOKE_RUN=0 -sEXPORTED_RUNTIME_METHODS=callMain,ccall")
 
-	set_target_properties(emu PROPERTIES COMPILE_FLAGS  "${EM_COMPILE_FLAGS}")
-	set_target_properties(emu PROPERTIES LINK_FLAGS   "${EM_LINK_FLAGS} --preload-file ${CMAKE_SOURCE_DIR}/abcdir/@abcdir/ --shell-file ${CMAKE_SOURCE_DIR}/emscripten_template.html --bind")
-	set_target_properties(emu_lib PROPERTIES COMPILE_FLAGS "${EM_COMPILE_FLAGS} -s SIDE_MODULE=1 ")
-	set_target_properties(emu_lib PROPERTIES LINK_FLAGS    "${EM_LINK_FLAGS} -s SIDE_MODULE=1 ")
+    set_target_properties(emu PROPERTIES COMPILE_FLAGS "${EM_COMPILE_FLAGS}")
+    set_target_properties(emu PROPERTIES LINK_FLAGS "${EM_LINK_FLAGS} --preload-file ${CMAKE_SOURCE_DIR}/abcdir/@abcdir/ --shell-file ${CMAKE_SOURCE_DIR}/emscripten_template.html")
+    set_target_properties(emu PROPERTIES LINK_DEPENDS "${CMAKE_SOURCE_DIR}/emscripten_template.html")
+    set_target_properties(emu_lib PROPERTIES COMPILE_FLAGS "${EM_COMPILE_FLAGS}")
+
+    # Everything the web server needs, ready to publish as it is
+    add_custom_command(TARGET emu POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory site
+        COMMAND ${CMAKE_COMMAND} -E copy emu.html site/index.html
+        COMMAND ${CMAKE_COMMAND} -E copy emu.js emu.wasm emu.data
+                ${CMAKE_SOURCE_DIR}/isolation-worker.js site)
 else()
 
     add_custom_target(copy_examples
