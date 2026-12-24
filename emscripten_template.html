@@ -427,6 +427,7 @@
           };
         }
         const time = performance.now();
+        if (!running && !startButton.disabled) setStatus('Tryck på Starta först.');
         key(keyCode(name));
         keysDown++;
         keysPressed++;
@@ -518,8 +519,12 @@
         e.preventDefault();
       });
 
+      // "emu.js?v=...", where the version is added by web-version.cmake
+      const emulatorURL = $('emulator').content.querySelector('script').getAttribute('src');
+
       const Module = window.Module = {
         canvas,
+        locateFile: (file, dir) => dir + file + emulatorURL.replace(/^[^?]*/, ''),
         print: (...args) => console.log(...args),
         printErr: (...args) => console.warn(...args),
         setStatus: (text) => { if (text && !running) setStatus('Hämtar …'); },
@@ -538,7 +543,7 @@
       // Without the headers it can't start, and the page is about to reload
       if (window.crossOriginIsolated) {
         const script = document.createElement('script');
-        script.src = $('emulator').content.querySelector('script').getAttribute('src');
+        script.src = emulatorURL;
         script.onerror = () => setStatus('Emulatorn kunde inte hämtas. Ladda om sidan.');
         document.body.append(script);
       } else {

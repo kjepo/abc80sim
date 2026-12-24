@@ -116,7 +116,9 @@ if (DEFINED EMSCRIPTEN)
         COMMAND ${CMAKE_COMMAND} -E make_directory site
         COMMAND ${CMAKE_COMMAND} -E copy emu.html site/index.html
         COMMAND ${CMAKE_COMMAND} -E copy emu.js emu.wasm emu.data
-                ${CMAKE_SOURCE_DIR}/isolation-worker.js site)
+                ${CMAKE_SOURCE_DIR}/isolation-worker.js site
+        COMMAND ${CMAKE_COMMAND} -E chdir site
+                ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/web-version.cmake)
 else()
 
     add_custom_target(copy_examples
