@@ -1,3 +1,95 @@
+# abc80sim for macOS
+
+An emulator of the Swedish Luxor **ABC80** and **ABC802** computers from
+around 1980. This is a fork of
+[sasq64/abc80sim](https://github.com/sasq64/abc80sim) that builds and runs
+on the Mac.
+
+## Build it on a Mac
+
+You need Apple's command line tools (`xcode-select --install`) and
+[Homebrew](https://brew.sh). Then:
+
+```sh
+brew install cmake sdl2 sdl2_image
+git clone https://github.com/kjepo/abc80sim.git
+cd abc80sim
+mkdir build
+cd build
+cmake ..
+make
+./emu
+```
+
+Start `emu` from inside `build`, because it looks for its files in the
+current directory. `./emu --abc802` starts an ABC802 instead, and
+`./emu --help` lists all options (see also [HELP.txt](HELP.txt)).
+
+## Try a program
+
+Type this in the emulator:
+
+```
+LOAD CAS:MUZAK
+RUN
+```
+
+Programs are read from `build/abcdir`. The emulator runs at the original
+3 MHz, so this one takes about a minute to load, and the longest ones take
+over two. To speed it up, press Ctrl-Option-3 while loading (unlimited speed)
+and Ctrl-Option-1 afterwards (back to 3 MHz).
+
+`SAVE "CAS:name"` and `LIST "CAS:name"` write a program back to the same
+folder (ABC80 only), as `name.bac` (tokenized) and `name.bas` (text).
+
+Text programs must use the ABC80's own 7-bit characters, where `}{|` are åäö
+and `][\` are ÅÄÖ. Files with UTF-8 letters in them do not load, but text
+pasted with Cmd-V is converted.
+
+## Keys
+
+| Key                | Action                                              |
+|--------------------|-----------------------------------------------------|
+| Cmd-V              | Type the clipboard into the emulator                |
+| Ctrl-C             | Stop a running BASIC program                        |
+| Option-Q           | Quit                                                |
+| Option-R           | Reset                                               |
+| Option-S           | Save a screenshot                                   |
+| Option-T           | Listen to a cassette (press again to stop)          |
+| Ctrl-Option-1/2/3  | 3 MHz / 30 MHz / unlimited speed                    |
+
+## Load a real cassette
+
+Connect a cassette player to the audio input, or hold it near the
+microphone, press Option-T and play the tape. macOS may ask for microphone
+access for the terminal. The programs end up in `build/abcdir`. To decode a
+recording instead, use `./emu --tape recording.wav`, or
+`./wav2cas -o outdir recording.wav` without starting the emulator.
+
+## What is new in this fork
+
+ - Display and keyboard fixes for macOS, and clipboard paste
+ - Loading of real cassettes from audio or WAV files
+ - `SAVE` and `LIST` to `CAS:` on the ABC80
+ - A model of the SN76477 sound chip, with correct timing
+ - 3 MHz as the default speed
+
+## Credits and licence
+
+The emulator was written by Jonas Yngvesson around a Z80 emulator by David
+Gingold and Alec Wolman, and reworked by H. Peter Anvin. The SDL2 port and
+WebAssembly support come from the project this was forked from. The sound
+timing builds on ideas from
+[abc80-pico](https://github.com/andersrcarlsson-stack/abc80-pico-public)
+(MIT).
+
+There is no single licence for the whole project. Some files carry their own
+notices, such as `src/z80.c` and `src/print.c` (GPL v2 or later).
+
+---------------------
+
+# Earlier README
+
 Version 3.5 changes:
  - ported to SDL2
  - Added a sound driver based of info from Mikrodatorns-ABC
@@ -17,7 +109,7 @@ Building webassembly requires emscripten (tested with 4.0.22)
 ```sh
 mkdir build_emscripten
 cd build_emscripten
-emccmake cmake ../
+emcmake cmake ../
 make
 
 # test with localhost
