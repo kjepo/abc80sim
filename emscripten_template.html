@@ -379,6 +379,16 @@
         setStatus('Sparat som ' + link.download);
       }));
 
+      // An iPhone with the silent switch on mutes web pages, except for media
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      // Browsers let sound start, or start again after a call or a change of
+      // app, only when the user does something; on iOS, lifts a finger
+      for (const name of ['pointerup', 'touchend', 'click', 'keydown'])
+        window.addEventListener(name, () => {
+          const audio = Module.SDL2?.audioContext;
+          if (audio && audio.state !== 'running') audio.resume().catch(() => {});
+        }, true);
+
       // The keyboard on the page.  A number is an empty space, in quarters of a
       // normal key.  Two characters are those without and with SHIFT.
       const KEYS = [
@@ -472,9 +482,6 @@
           b.addEventListener('pointerdown', (e) => {
             if (e.button) return;
             e.preventDefault();
-            // iOS lets sound start, or start again, only on a touch
-            const audio = Module.SDL2?.audioContext;
-            if (audio && audio.state !== 'running') audio.resume();
             held.get(e.pointerId)?.();
             held.set(e.pointerId, press(b, name));
             b.setPointerCapture(e.pointerId);
