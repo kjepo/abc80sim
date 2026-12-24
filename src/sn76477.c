@@ -117,13 +117,15 @@ static float step(struct sn76477* c)
     const int enabled = r & 1;
     const double dt = c->dt;
 
-    /* Super-low-frequency oscillator: triangle, square out while rising */
+    /* Super-low-frequency oscillator: triangle, square out while falling,
+       as in MAME and in H. Peter Anvin's abcsound.c */
     c->slf_phase += SLF_HZ * dt;
     if (c->slf_phase >= 1.0)
         c->slf_phase -= 1.0;
-    const int slf_out = c->slf_phase < 0.5;
-    const double slf_v = slf_out ? SLF_VMIN + (SLF_VMAX - SLF_VMIN) * 2.0 * c->slf_phase
-                                 : SLF_VMAX - (SLF_VMAX - SLF_VMIN) * 2.0 * (c->slf_phase - 0.5);
+    const int rising = c->slf_phase < 0.5;
+    const int slf_out = !rising;
+    const double slf_v = rising ? SLF_VMIN + (SLF_VMAX - SLF_VMIN) * 2.0 * c->slf_phase
+                                : SLF_VMAX - (SLF_VMAX - SLF_VMIN) * 2.0 * (c->slf_phase - 0.5);
 
     /* VCO: higher control voltage, lower frequency */
     double v = (r & 4) ? slf_v : (r & 2) ? VCO_EXT_HIGH : 0.0;
