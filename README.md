@@ -85,7 +85,7 @@ while it is running.
 | `-Fc`, `--casfile` *file* | File to load with a plain `LOAD CAS:`                 |
 | `-Dd`, `--diskdir` *dir*  | Folder with disk images (default `abcdisk`)           |
 | `-Ds`, `--scrndir` *dir*  | Folder for screenshots (default: current folder)      |
-| `--dumpdir` *dir*         | Folder for memory dumps (default: current folder)     |
+| `-Dm`, `--dumpdir` *dir*  | Folder for memory dumps (default: current folder)     |
 | `-Fw`, `--tape` *file.wav*| Decode a cassette recording at start                  |
 | `-Dt`, `--taperecdir` *dir*| Also save what Option-T hears as WAV files           |
 | `-Cp`, `--printcmd` *cmd* | Command that prints a file, with `*` for its name (default `lpr '*'`) |
@@ -96,8 +96,8 @@ while it is running.
 |---------------------------|-------------------------------------------------------|
 | `-t`, `--trace` *events*  | Trace events such as `cpu`, `io`, `disk` or `cas`; `--trace help` lists them |
 | `-Ft`, `--tracefile` *file*| Write the trace to a file instead of the terminal    |
-| `-e`                      | Turn on the `PRC:` device, which prints to the terminal |
-| `-Fe` *file*              | With `-e`: write `PRC:` output to a file instead      |
+| `-e`, `--console`         | Turn on the `PRC:` device, which prints to the terminal |
+| `-Fe`, `--consolefile` *file* | Turn on `PRC:` and write its output to a file     |
 | `-b`, `--no-basic`        | Start without the BASIC ROM                           |
 | `-d`, `--no-device`       | Start without the device driver ROMs                  |
 

@@ -134,7 +134,7 @@ static void load_sysfile(FILE* sysfile)
    "  -Dd, --diskdir dir       set directory for disk images [abcdisk]\n"
    "  -Df, --filedir dir       set directory for file sharing [abcdir]\n"
    "  -Ds, --scrndir dir       set directory for screen shots [.]\n"
-   "  -Dd, --dumpdir dir       set directory for memory dumps [.]\n"
+   "  -Dm, --dumpdir dir       set directory for memory dumps [.]\n"
    "  -Cp, --printcmd cmd      set command to launch a print job (* = filename)\n"
    "  -Fc, --casfile file      input file for cassette (CAS:)\n"
    "  -Lc, --caslist file      read list of files for the cassette from a file\n"
@@ -253,7 +253,7 @@ static const struct path_option path_options[] = {
     {{"Dd", "-diskdir"}, &disk_path, NULL},
     {{"Df", "-filedir"}, &fileop_path, NULL},
     {{"Ds", "-scrndir"}, &screen_path, NULL},
-    {{"Dd", "-dumpdir"}, &memdump_path, NULL},
+    {{"Dm", "-dumpdir"}, &memdump_path, NULL},
     {{"Cp", "-printcmd"}, &lpr_command, NULL},
     {{"Fe", "-consolefile"}, &console_filename, NULL},
     {{"Fm", "-memfile"}, &memfile, NULL},
@@ -398,6 +398,8 @@ int main(int argc, char** argv)
                 parse_trace(LONG_ARG());
             } else if (!strcmp(optstr, "detach")) {
                 detach = enable;
+            } else if (!strcmp(optstr, "console")) {
+                console = enable;
             } else if (!strcmp(optstr, "color") || !strcmp(optstr, "colour")) {
                 color = enable;
             } else if (!strcmp(optstr, "MHz") || !strcmp(optstr, "mhz") ||
@@ -515,7 +517,8 @@ int main(int argc, char** argv)
         }
     }
 
-    if (console) {
+    /* Naming a console file also enables the console device */
+    if (console || console_filename) {
         if (is_stdio(console_filename)) {
             console_file = stdout;
         } else {
