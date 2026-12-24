@@ -12,7 +12,8 @@ many years and still develops.
      alt="The game Pinball running in the emulator in 40-column mode">
 
 **[Try it in your browser](https://kjepo.github.io/abc80sim/)**, with nothing
-to install (the page is in Swedish).
+to install (the page is in Swedish). You can open your own `.bas` and `.bac` files
+there, and save your programs as `.bas` files.
 
 ## Build it on a Mac
 

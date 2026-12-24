@@ -104,7 +104,7 @@ target_compile_options(emu PRIVATE ${FLAGS})
 if (DEFINED EMSCRIPTEN)
 	set(CMAKE_EXECUTABLE_SUFFIX ".html")
     set(EM_COMPILE_FLAGS "--use-port=sdl2 --use-port=sdl2_image:formats=png -pthread")
-    set(EM_LINK_FLAGS "${EM_COMPILE_FLAGS} -sPTHREAD_POOL_SIZE=2 -sINVOKE_RUN=0 -sEXPORTED_RUNTIME_METHODS=callMain,ccall")
+    set(EM_LINK_FLAGS "${EM_COMPILE_FLAGS} -sPTHREAD_POOL_SIZE=2 -sINVOKE_RUN=0 -sEXPORTED_RUNTIME_METHODS=callMain,ccall,FS")
 
     set_target_properties(emu PROPERTIES COMPILE_FLAGS "${EM_COMPILE_FLAGS}")
     set_target_properties(emu PROPERTIES LINK_FLAGS "${EM_LINK_FLAGS} --preload-file ${CMAKE_SOURCE_DIR}/abcdir/@abcdir/ --shell-file ${CMAKE_SOURCE_DIR}/emscripten_template.html")

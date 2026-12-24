@@ -185,6 +185,7 @@ unsigned int init_abcdata(struct abcdata* abc, const void* data, size_t len)
     abc->data = data;
     abc->len = len;
     abc->is_text = false;
+    abc->add_newline = false;
 
     cc = 0;
     while (left--) {
@@ -198,6 +199,9 @@ unsigned int init_abcdata(struct abcdata* abc, const void* data, size_t len)
     }
 
     abc->is_text = true;
+    /* BASIC ignores a last line without a newline */
+    abc->add_newline = len && p[-1] != '\n';
+    cc += abc->add_newline;
     return (cc + 251) / 252 + 1; /* Each block will need ETX + EOF block */
 }
 
@@ -244,6 +248,11 @@ bool get_abc_block(void* block, struct abcdata* abc)
                 q[ob++] = c;
                 break;
             }
+        }
+
+        if (!l && ob < 252 && abc->add_newline) {
+            q[ob++] = '\r';
+            abc->add_newline = false;
         }
 
         if (!ob) {

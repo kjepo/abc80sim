@@ -11,6 +11,7 @@
       header img { display: block; }
       select, button { font: inherit; padding: 6px 12px; }
       #status { min-height: 1.2em; }
+      #source { margin-left: auto; }
       main { max-width: 960px; margin: 16px auto; padding: 0 16px; }
       /* the canvas must not have any border or padding */
       #canvas { display: block; background: black; outline: none; width: 100% !important; height: auto !important; aspect-ratio: 4 / 3; image-rendering: pixelated; }
@@ -61,7 +62,11 @@
         </select>
       </label>
       <button id="start" disabled>Starta</button>
+      <button id="open" disabled>Öppna fil …</button>
+      <button id="save" disabled>Spara fil</button>
+      <input id="file" type="file" accept=".bas,.bac,.txt" hidden>
       <span id="status" role="status">Hämtar …</span>
+      <a id="source" href="https://github.com/kjepo/abc80sim">Källkod på GitHub</a>
     </header>
 
     <main>
@@ -77,6 +82,16 @@
           <tr><td>Alt-R</td><td>Starta om ABC80</td></tr>
           <tr><td>Ctrl-Alt-1, 2, 3</td><td>3 MHz (som originalet), 30 MHz, full fart</td></tr>
         </table>
+      </details>
+
+      <details>
+        <summary>Egna program</summary>
+        <p><b>Öppna fil</b> laddar ett BASIC-program från din dator. Skriv sedan RUN för att köra det
+          eller LIST för att se det. Du kan också släppa filen på sidan.</p>
+        <p><b>Spara fil</b> stoppar programmet och laddar ned det som en .bas-fil. Dina program skickas
+          ingenstans, men de försvinner härifrån när du stänger sidan om du inte har sparat dem.</p>
+        <p>I sparade filer har de svenska bokstäverna ABC80:s egna tecken: }{| är åäö och ][\ är ÅÄÖ.
+          Filer med vanliga åäö går också bra att öppna.</p>
       </details>
 
       <details>
@@ -104,6 +119,7 @@
 
     <template id="emulator">{{{ SCRIPT }}}</template>
     <script>
+      { // a scope of its own, as emu.js has globals with names like run()
       const $ = (id) => document.getElementById(id);
       const canvas = $('canvas'), startButton = $('start');
       const setStatus = (text) => { $('status').textContent = text; };
@@ -117,57 +133,183 @@
       let running = false;
       let job = 0; // a new start cancels the one in progress
 
+      // ABC80 has 7-bit characters, with these in place of some ASCII ones
+      const ABC = { 'å': '}', 'ä': '{', 'ö': '|', 'ü': '~', 'é': '`',
+                    'Å': ']', 'Ä': '[', 'Ö': '\\', 'Ü': '^', 'É': '@', '¤': '$' };
+      const toABC = (text) => text.replace(/[\u0080-\uffff]/g, (c) => ABC[c] || '?');
+
       const type = (text) => Module.ccall('web_type', null, ['string'], [text]);
       const speed = (mhz) => Module.ccall('web_speed', null, ['number'], [mhz]);
       const typing = () => Module.ccall('web_typing', 'number', [], []);
-      const prompts = () => Module.ccall('web_prompts', 'number', [], []);
+      const saves = () => Module.ccall('web_saves', 'number', [], []);
+      const rows = (start) => Module.ccall('web_rows', 'number', ['string'], [toABC(start)]);
+      const PROMPT = 'ABC80 ';
 
-      // Wait for BASIC to have printed its prompt n times
-      async function waitForPrompt(n, seconds, mine) {
-        for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) {
-          if (mine !== job) return false;
-          if (prompts() >= n) return true;
-        }
-        throw new Error('ABC80 svarar inte');
-      }
+      let programName = ''; // for the file name when saving
+      let saveCount = 0;
+      let bundled = [];     // the files that came with the page
 
-      async function start() {
-        const mine = ++job, program = $('program').value;
-        $('info').textContent = HINTS[program] || '';
+      class Cancelled extends Error {}
+
+      // Run one job (start, open or save); a new one cancels the one before
+      async function run(work) {
+        const mine = ++job;
+        const check = () => { if (mine !== job) throw new Cancelled(); };
+        const until = async (done, seconds, message) => {
+          for (const end = Date.now() + seconds * 1000; ; await sleep(20)) {
+            check();
+            if (done()) return;
+            if (Date.now() > end) throw new Error(message || 'ABC80 svarar inte');
+          }
+        };
         try {
-          if (!running) {
-            running = true;
-            Module.callMain(['--40', '-s', '3']);
-          } else {
-            Module.ccall('web_reset', null, [], []);
-            await sleep(500);
-          }
-          canvas.focus();
-          setStatus('Startar …');
-          if (!await waitForPrompt(1, 15, mine)) return;
-          if (program) {
-            setStatus('Laddar ' + program + ' …');
-            // Type at 3 MHz, as keys repeat when the CPU runs faster, then load
-            // at full speed, since that takes minutes at 3 MHz
-            speed(3);
-            type('LOAD CAS:' + program + '\n');
-            while (typing()) {
-              await sleep(20);
-              if (mine !== job) return;
-            }
-            speed(0);
-            if (!await waitForPrompt(2, 90, mine)) return;
-            speed(3);
-            type('RUN\n');
-          }
-          setStatus('');
+          await work({ check, until });
         } catch (e) {
+          if (e instanceof Cancelled) return;
           console.error(e);
-          speed(3);
+          if (running) speed(3);
           setStatus('Fel: ' + e.message);
         }
       }
-      startButton.addEventListener('click', start);
+
+      // Start or restart the ABC80, up to BASIC's prompt
+      async function boot({ check, until }) {
+        setStatus('Startar …');
+        if (!running) {
+          running = true;
+          bundled = Module.FS.readdir('abcdir').map((f) => f.normalize('NFC').toUpperCase());
+          Module.callMain(['--40', '-s', '3']);
+          $('save').disabled = false;
+        } else {
+          speed(3);
+          Module.ccall('web_reset', null, [], []);
+          await sleep(500);
+          check();
+        }
+        canvas.focus();
+        await until(() => rows(PROMPT) >= 1, 15);
+      }
+
+      // Give BASIC a command that uses the cassette.  Keys can get lost while
+      // ABC80 is busy, so see that the command is on the screen before Return.
+      // It's typed at 3 MHz, as keys repeat when the CPU runs faster, and then
+      // run at full speed, since the cassette takes minutes at 3 MHz.
+      async function cassette(command, { check, until }, stop) {
+        const wait = async (done, ms) => {
+          for (const end = Date.now() + ms; !done() && Date.now() < end; await sleep(20)) check();
+          check();
+        };
+        speed(3);
+        for (let tries = 0; !rows(command); tries++) {
+          if (tries === 5) throw new Error('ABC80 tar inte emot kommandot ' + command);
+          if (stop || tries) {
+            // Ctrl-C stops a program that is running, but only after Return
+            // if it's waiting for input.  Return also gives an empty line.
+            const n = rows(PROMPT);
+            type((stop ? String.fromCharCode(3) : '') + '\n');
+            await until(() => !typing(), 5);
+            await wait(() => rows(PROMPT) > n, 1500);
+          }
+          type(command);
+          await until(() => !typing(), 20);
+          await wait(() => rows(command), 3000);
+        }
+        const n = rows(PROMPT);
+        type('\n');
+        await until(() => !typing(), 5);
+        speed(0);
+        return n; // so that the next prompt can be recognized
+      }
+
+      async function load(name, ctl) {
+        const command = 'LOAD CAS:' + name;
+        setStatus('Laddar ' + name + ' …');
+        const n = await cassette(command, ctl);
+        // Done when there is a prompt below the command
+        await ctl.until(() => rows(PROMPT) > n, 90);
+        speed(3);
+        if (rows('ERR ')) throw new Error('ABC80 kunde inte ladda programmet');
+        programName = name;
+      }
+
+      startButton.addEventListener('click', () => run(async (ctl) => {
+        const program = $('program').value;
+        $('info').textContent = HINTS[program] || '';
+        programName = '';
+        await boot(ctl);
+        if (program) {
+          await load(program, ctl);
+          type('RUN\n');
+          await ctl.until(() => !typing(), 5);
+        }
+        setStatus('');
+      }));
+
+      // Convert text from UTF-8 or Latin-1 to ABC80's characters.  Tokenized
+      // programs (.bac), which have zeros in them, are left as they are.
+      function convert(bytes) {
+        if (bytes.includes(0)) return { bytes, ext: '.bac' };
+        let text;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        } catch {
+          text = new TextDecoder('iso-8859-1').decode(bytes);
+        }
+        text = toABC(text.normalize('NFC')).replace(/\r\n?/g, '\n').replace(/\n*$/, '\n');
+        return { bytes: new TextEncoder().encode(text), ext: '.bas' };
+      }
+
+      const openFile = (file) => run(async (ctl) => {
+        if (file.size > 200000) throw new Error('filen är för stor för ABC80');
+        const { bytes, ext } = convert(new Uint8Array(await file.arrayBuffer()));
+        ctl.check();
+        $('info').textContent = '';
+        programName = '';
+        await boot(ctl);
+        const title = file.name.normalize('NFC').replace(/\.[^.]*$/, '');
+        let name = title.toUpperCase().replace(/[^A-Z0-9ÅÄÖ]/g, '').slice(0, 8);
+        if (!/^[A-ZÅÄÖ]/.test(name) || bundled.some((f) => f.startsWith(name + '.')))
+          name = 'EGET'; // don't replace the programs in the menu
+        const path = 'abcdir/' + name.toLowerCase();
+        for (const e of ['.bac', '.bas'])
+          if (Module.FS.analyzePath(path + e).exists) Module.FS.unlink(path + e);
+        Module.FS.writeFile(path + ext, bytes);
+        await load(name, ctl);
+        programName = title;
+        setStatus('Laddat. Skriv RUN för att köra.');
+      });
+      $('open').addEventListener('click', () => $('file').click());
+      $('file').addEventListener('change', () => {
+        const file = $('file').files[0];
+        if (file) openFile(file);
+        $('file').value = ''; // so that the same file can be opened again
+      });
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files[0];
+        if (file && !startButton.disabled) openFile(file);
+      });
+
+      $('save').addEventListener('click', () => run(async (ctl) => {
+        // A new name each time, to recognize the command on the screen
+        const name = 'SPARA' + ++saveCount + '.BAS', command = 'LIST CAS:' + name;
+        const path = 'abcdir/' + name.toLowerCase(), before = saves();
+        setStatus('Sparar …');
+        canvas.focus();
+        await cassette(command, ctl, true);
+        await ctl.until(() => saves() !== before, 60, 'programmet kunde inte sparas');
+        speed(3);
+        const bytes = Module.FS.readFile(path);
+        Module.FS.unlink(path);
+        if (!bytes.length) throw new Error('det finns inget program att spara');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        link.download = (programName || 'program').toLowerCase() + '.bas';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        setStatus('Sparat som ' + link.download);
+      }));
 
       // Let the browser handle Cmd-V/Ctrl-V, so that we get a paste event
       for (const name of ['keydown', 'keyup'])
@@ -181,13 +323,14 @@
         e.preventDefault();
       });
 
-      var Module = {
+      const Module = window.Module = {
         canvas,
         print: (...args) => console.log(...args),
         printErr: (...args) => console.warn(...args),
         setStatus: (text) => { if (text && !running) setStatus('Hämtar …'); },
         onRuntimeInitialized() {
           startButton.disabled = false;
+          $('open').disabled = false;
           setStatus('Klar. Tryck på Starta.');
         },
         onAbort: () => setStatus('Emulatorn har stannat. Ladda om sidan.'),
@@ -212,6 +355,7 @@
             ? 'Det tar ovanligt lång tid. Prova att ladda om sidan.'
             : 'Kan inte starta: webbläsaren tillåter inte trådar här. Prova att ladda om sidan.');
       }, 10000);
+      }
     </script>
   </body>
 </html>

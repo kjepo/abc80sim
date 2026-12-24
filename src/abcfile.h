@@ -8,6 +8,7 @@ struct abcdata
     const void* data;
     size_t len;
     bool is_text;
+    bool add_newline; /* The last line of the text lacks one */
 };
 
 void unmangle_filename(char* out, const char* in);

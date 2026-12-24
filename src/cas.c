@@ -297,12 +297,14 @@ static bool cas_edge(void)
 #define WBLOCK_LEN 259          /* blktype + blkno[2] + data[253] + etx + csum[2] */
 
 static struct host_file* out_hf;
+volatile unsigned int cas_files_saved; /* Counts files finished */
 static enum cas_save_mode {        /* how the current file's data is stored */
     CAS_MODE_UNKNOWN,
     CAS_MODE_BINARY, /* tokenized program (SAVE): blocks written verbatim */
     CAS_MODE_TEXT    /* ASCII listing (LIST): ETX-framed text, CR line ends */
 } cas_save_mode;
 static bool cas_text_eof;          /* text save: trailing EOF block seen */
+static bool cas_text_tab;          /* text save: a space count comes next */
 static uint64_t cas_last_edge;     /* TSTATE of the previous PB6 transition */
 static bool cas_have_last_edge;    /* cas_last_edge is valid */
 static bool cas_short_pending;     /* one short half seen, awaiting its pair */
@@ -316,24 +318,39 @@ static uint8_t wblock[WBLOCK_LEN]; /* block body, from blktype to csum */
 /*
  * An ABC text (LIST) data block is ASCII text terminated by an ETX (0x03)
  * and zero-padded to 253 bytes; a tokenized (SAVE) block is 253 arbitrary
- * bytes.  Decide from the first data block which kind we are capturing.
+ * bytes.  LIST writes a run of spaces as a TAB followed by the number of
+ * spaces, a byte that can have any value, including that of ETX or CR.
+ *
+ * Return the position of the ETX, or -1 if there is none.  "in_tab" tells
+ * whether the block before ended between a TAB and its count.
  */
+static int text_block_end(const uint8_t* data, bool in_tab)
+{
+    for (int i = 0; i < 253; i++) {
+        if (in_tab)
+            in_tab = false;
+        else if (data[i] == '\t')
+            in_tab = true;
+        else if (data[i] == 0x03)
+            return i;
+    }
+    return -1;
+}
+
+/* Decide from the first data block which kind of file we are capturing */
 static bool block_is_text(const uint8_t* data)
 {
-    int i, p = -1;
+    int i;
+    const int p = text_block_end(data, false);
 
-    for (i = 0; i < 253; i++) {
-        if (data[i] == 0x03) {
-            p = i;
-            break;
-        }
-    }
     if (p < 1)
         return false; /* No ETX, or empty content */
 
     for (i = 0; i < p; i++) {
         uint8_t c = data[i];
-        if (c != '\r' && c != '\n' && c != '\t' && (c < 0x20 || c > 0x7e))
+        if (c == '\t')
+            i++; /* Skip the count */
+        else if (c != '\r' && c != '\n' && (c < 0x20 || c > 0x7f))
             return false; /* Not plain text before the ETX */
     }
     for (i = p + 1; i < 253; i++) {
@@ -346,18 +363,16 @@ static bool block_is_text(const uint8_t* data)
 /* Write one text data block: text up to the ETX, with CR -> host newline */
 static void cas_write_text_block(const uint8_t* data)
 {
-    int i, p = 253;
+    int i, p;
     bool empty = true;
 
     if (cas_text_eof)
         return;
 
-    for (i = 0; i < 253; i++) {
-        if (data[i] == 0x03) {
-            p = i;
-            break;
-        }
-    }
+    p = text_block_end(data, cas_text_tab);
+    if (p < 0)
+        p = 253;
+
     for (i = 0; i < p; i++) {
         if (data[i]) {
             empty = false;
@@ -370,7 +385,15 @@ static void cas_write_text_block(const uint8_t* data)
     }
     for (i = 0; i < p; i++) {
         uint8_t c = data[i];
-        putc(c == '\r' ? '\n' : c, out_hf->f);
+        if (cas_text_tab) {
+            while (c--)
+                putc(' ', out_hf->f);
+            cas_text_tab = false;
+        } else if (c == '\t') {
+            cas_text_tab = true;
+        } else {
+            putc(c == '\r' ? '\n' : c, out_hf->f);
+        }
     }
 }
 
@@ -378,6 +401,7 @@ static void cas_write_reset(void)
 {
     cas_save_mode = CAS_MODE_UNKNOWN;
     cas_text_eof = false;
+    cas_text_tab = false;
     cas_have_last_edge = false;
     cas_short_pending = false;
     cas_sync_sr = 0;
@@ -394,6 +418,7 @@ static void cas_write_close(void)
         if (tracing(TRACE_CAS))
             fprintf(tracef, "CAS: saved file %s closed\n", out_hf->filename);
         close_file(&out_hf);
+        cas_files_saved++;
     }
 }
 
@@ -420,6 +445,7 @@ static void cas_write_block(void)
         cas_write_close();
         cas_save_mode = CAS_MODE_UNKNOWN;
         cas_text_eof = false;
+        cas_text_tab = false;
         unmangle_filename(casfile, (const char*)data);
         out_hf = open_host_file(HF_BINARY, cas_path, casfile,
                                 O_WRONLY | O_CREAT | O_TRUNC);

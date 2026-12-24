@@ -731,22 +731,31 @@ EMSCRIPTEN_KEEPALIVE void web_reset(void)
 {
     keyboard_paste_text("");
     keyboard_up();
+    /* So that web_rows() doesn't find prompts from before the reset */
+    for (int y = 0; y < 24; y++)
+        mem_write(0x7c00 + 5 * (y & 24) + 128 * (y & 7), ' ');
     z80_reset();
 }
 
-/* How many rows of the ABC80's 40-column screen start with "ABC80 ", which is
-   BASIC's prompt; the page uses it to see when a command has finished. */
-EMSCRIPTEN_KEEPALIVE int web_prompts(void)
+/* How many files SAVE or LIST has finished writing to CAS: */
+EMSCRIPTEN_KEEPALIVE unsigned int web_saves(void)
 {
-    static const char prompt[] = "ABC80 ";
+    return cas_files_saved;
+}
+
+/* How many rows of the ABC80's 40-column screen start with the given text.
+   The page looks for BASIC's prompt, "ABC80 ", to see when a command has
+   finished, and for "ERR ". */
+EMSCRIPTEN_KEEPALIVE int web_rows(const char* start)
+{
     int count = 0;
 
     for (int y = 0; y < 24; y++) {
         const int row = 0x7c00 + 5 * (y & 24) + 128 * (y & 7);
         int x = 0;
-        while (prompt[x] && (mem_read(row + x) & 0x7f) == prompt[x])
+        while (start[x] && (mem_read(row + x) & 0x7f) == start[x])
             x++;
-        count += !prompt[x];
+        count += !start[x];
     }
     return count;
 }
