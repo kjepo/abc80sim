@@ -8,6 +8,9 @@ on the Mac.
 <img src="docs/screenshot.png" width="640"
      alt="The game Pinball running in the emulator in 40-column mode">
 
+**[Try it in your browser](https://kjepo.github.io/abc80sim/)**, with nothing
+to install (the page is in Swedish).
+
 ## Build it on a Mac
 
 You need Apple's command line tools (`xcode-select --install`) and
@@ -125,6 +128,19 @@ access for the terminal. The programs end up in `build/abcdir`. To decode a
 recording instead, use `./emu --tape recording.wav`, or
 `./wav2cas -o outdir recording.wav` without starting the emulator.
 
+## Build the web version
+
+This needs [Emscripten](https://emscripten.org) (`brew install emscripten`):
+
+```sh
+emcmake cmake -S . -B build_web
+cmake --build build_web
+python3 -m http.server 8123 --directory build_web/site
+```
+
+Then open <http://localhost:8123/>. The folder `build_web/site` can be put on
+any web server that uses HTTPS. The live version is in the `gh-pages` branch.
+
 ## What is new in this fork
 
  - Display and keyboard fixes for macOS, and clipboard paste
@@ -132,6 +148,7 @@ recording instead, use `./emu --tape recording.wav`, or
  - `SAVE` and `LIST` to `CAS:` on the ABC80
  - A model of the SN76477 sound chip, with correct timing
  - 3 MHz as the default speed
+ - A web page that loads and runs the programs for you
 
 ## Credits and licence
 
