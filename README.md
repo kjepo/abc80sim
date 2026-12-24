@@ -25,8 +25,8 @@ make
 ```
 
 Start `emu` from inside `build`, because it looks for its files in the
-current directory. `./emu --abc802` starts an ABC802 instead, and
-`./emu --help` lists all options (see also [HELP.txt](HELP.txt)).
+current directory. `./emu --abc802` starts an ABC802 instead. See
+[Options](#options) for more.
 
 ## Try a program
 
@@ -55,6 +55,55 @@ Text programs must use the ABC80's own 7-bit characters, where `}{|` are åäö
 and `][\` are ÅÄÖ. Files with UTF-8 letters in them do not load, but text
 pasted with Cmd-V is converted.
 
+## Options
+
+Give options when you start the emulator, for example `./emu --40 -s 6`.
+These are the ones you are most likely to need:
+
+| Option                    | What it does                                          |
+|---------------------------|-------------------------------------------------------|
+| `--abc80`, `--abc802`     | Which computer to emulate (default ABC80)             |
+| `-4`/`--40`, `-8`/`--80`  | Start with 40 or 80 columns (default 80)              |
+| `-s`, `--speed` *MHz*     | CPU speed, or `max` for no limit (default 3.0)        |
+| `-k`, `--kb` *n*          | Memory size in K, 1-32 or 64 (ABC80, default 64)      |
+| `--old-basic`             | Use BASIC 1.0 instead of 1.2 (ABC80)                  |
+| `--faketype`, `--realtype`| How key presses are sent, see below (ABC80)           |
+| `-h`, `--help`            | List all options                                      |
+
+**Key presses:** with `--realtype` a key is down for as long as you hold it,
+which games need. With `--faketype` every key press is very short, so that
+keys do not repeat wildly at high speed. The emulator uses `--faketype` when
+started at more than 12.5 MHz and `--realtype` otherwise. Option-F switches
+while it is running.
+
+### Files and folders
+
+| Option                    | What it does                                          |
+|---------------------------|-------------------------------------------------------|
+| `-Df`, `--filedir` *dir*  | Folder shared with the emulator (default `abcdir`)    |
+| `-Dc`, `--casdir` *dir*   | Folder for `CAS:` files, if not the same as above     |
+| `-Fc`, `--casfile` *file* | File to load with a plain `LOAD CAS:`                 |
+| `-Dd`, `--diskdir` *dir*  | Folder with disk images (default `abcdisk`)           |
+| `-Ds`, `--scrndir` *dir*  | Folder for screenshots (default: current folder)      |
+| `--dumpdir` *dir*         | Folder for memory dumps (default: current folder)     |
+| `-Fw`, `--tape` *file.wav*| Decode a cassette recording at start                  |
+| `-Dt`, `--taperecdir` *dir*| Also save what Option-T hears as WAV files           |
+| `-Cp`, `--printcmd` *cmd* | Command that prints a file, with `*` for its name (default `lpr '*'`) |
+
+### For developers
+
+| Option                    | What it does                                          |
+|---------------------------|-------------------------------------------------------|
+| `-t`, `--trace` *events*  | Trace events such as `cpu`, `io`, `disk` or `cas`; `--trace help` lists them |
+| `-Ft`, `--tracefile` *file*| Write the trace to a file instead of the terminal    |
+| `-e`                      | Turn on the `PRC:` device, which prints to the terminal |
+| `-Fe` *file*              | With `-e`: write `PRC:` output to a file instead      |
+| `-b`, `--no-basic`        | Start without the BASIC ROM                           |
+| `-d`, `--no-device`       | Start without the device driver ROMs                  |
+
+Any other file names on the command line are read as Intel hex files and
+loaded into memory at start, which is handy for trying out Z80 code.
+
 ## Keys
 
 | Key                | Action                                              |
@@ -64,6 +113,7 @@ pasted with Cmd-V is converted.
 | Option-Q           | Quit                                                |
 | Option-R           | Reset                                               |
 | Option-S           | Save a screenshot                                   |
+| Option-F           | Switch between short and real key presses           |
 | Option-T           | Listen to a cassette (press again to stop)          |
 | Ctrl-Option-1/2/3  | 3 MHz / 30 MHz / unlimited speed                    |
 
