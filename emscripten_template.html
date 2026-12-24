@@ -25,21 +25,27 @@
     <script>
       // Threads need two HTTP headers.  Where the server doesn't send them,
       // a service worker adds them, which takes effect after a reload.
-      if (!window.crossOriginIsolated && window.isSecureContext && navigator.serviceWorker) {
-        navigator.serviceWorker.register('isolation-worker.js')
-          .then(() => navigator.serviceWorker.ready)
-          .then(() => {
-            if (!sessionStorage.getItem('isolated')) {
-              sessionStorage.setItem('isolated', '1'); // only try once
-              location.reload();
-            }
-          }).catch((e) => console.error(e));
+      // A forced reload bypasses the worker, so then it's needed again.
+      // "?omstart" in the address marks that we have already tried; going
+      // there works where Chrome may ignore location.reload().
+      const retried = location.search === '?omstart';
+      if (window.crossOriginIsolated) {
+        if (retried) history.replaceState(null, '', location.pathname);
+      } else if (!retried && window.isSecureContext && navigator.serviceWorker) {
+        const restart = () => location.replace('?omstart');
+        navigator.serviceWorker.register('isolation-worker.js').then((reg) => {
+          const worker = reg.installing || reg.waiting || reg.active;
+          if (worker.state === 'activated') restart();
+          else worker.addEventListener('statechange', () => {
+            if (worker.state === 'activated') restart();
+          });
+        }).catch((e) => console.error(e));
       }
     </script>
   </head>
   <body>
     <header>
-      <a href="https://www.abc80.org/"><img alt="ABC80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAH8AAAAjCAYAAAC98dWfAAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9kT1Iw0AcxV9TpSIVQSuIKESoTnZREcdahSJUCLVCqw4ml35Bk4YkxcVRcC04+LFYdXBx1tXBVRAEP0DcBSdFFynxf0mhRawHx/14d+9x9w4QaiWmWR1RQNNtMxmPienMqhh4RRAjGMAo+mRmGXOSlEDb8XUPH1/vIjyr/bk/R4+atRjgE4mjzDBt4g3imU3b4LxPHGIFWSU+J54w6YLEj1xXPH7jnHdZ4JkhM5WcJw4Ri/kWVlqYFUyNeJo4rGo65Qtpj1XOW5y1UoU17slfGMzqK8tcpzmMOBaxBAkiFFRQRAk2IrTqpFhI0n6sjX/I9UvkUshVBCPHAsrQILt+8D/43a2Vm5r0koIxoPPFcT7GgMAuUK86zvex49RPAP8zcKU3/eUaMPtJerWphY+A3m3g4rqpKXvA5Q4w+GTIpuxKfppCLge8n9E3ZYD+W6B7zeutsY/TByBFXSVugINDYDxP2ett3t3V2tu/Zxr9/QC7A3LDfOvepAAAAAZiS0dEAP8A/wD/oL2nkwAAAAlwSFlzAAAuIwAALiMBeKU/dgAAAAd0SU1FB+kMHRUhM7O+l8cAAAAZdEVYdENvbW1lbnQAQ3JlYXRlZCB3aXRoIEdJTVBXgQ4XAAAA5UlEQVR42u3aUQ6CMBBF0da4Afa/SXYw/KohwaaMUHvun0Fa8GVuh0qNiFiWpZRSyrquBfPw8BMIH8KH8CF8CB9/yvPbL0bE2+daa9NEn+e3kj3fbOOrfNoH7TdqvnUZ6D3/7OuZbXyVD+FjR/uv6sjW+N0Y7XpVPoSPk7v9X3O0qXG1lo+WuexlJWNZVfm0D9rv0Fp2t33108QVmzDZ96vyaR+0f6LWRmP0TSqVD+GjU/vZWm093vtfQ283Pfr4Kh/Cx472ezrcVq1lkz3f6OOrfNqH8CF8CB+zdfuZ+/MzviB5dzZH/md+YBZHCQAAAABJRU5ErkJggg=="></a>
+      <a href="https://www.abc80.org/"><img alt="ABC80" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAiAQAAAAC/keyDAAAAYklEQVR4nMWQQQ6AMAgEl9qr/sDtT3x8X0L1IZjaetGDeNENARIyYQH4SUQylTMQrvNwI6SoKIkeeEbimHg0aysOJNSUMoDNMuhBopgNZQEwC+sqB2LSHHVfnvMn8O3HPtEOwBodrB3Fu6UAAAAASUVORK5CYII="></a>
       <label>Program:
         <select id="program">
           <option value="PINBALL">Pinball</option>
@@ -95,6 +101,7 @@
       </details>
     </main>
 
+    <template id="emulator">{{{ SCRIPT }}}</template>
     <script>
       const $ = (id) => document.getElementById(id);
       const canvas = $('canvas'), startButton = $('start');
@@ -188,9 +195,22 @@
         e.preventDefault();
         setStatus('Bilden försvann. Ladda om sidan.');
       });
-      if (!window.crossOriginIsolated)
-        setStatus('Förbereder … Ladda om sidan om inget händer.');
+
+      // Without the headers it can't start, and the page is about to reload
+      if (window.crossOriginIsolated) {
+        const script = document.createElement('script');
+        script.src = $('emulator').content.querySelector('script').getAttribute('src');
+        script.onerror = () => setStatus('Emulatorn kunde inte hämtas. Ladda om sidan.');
+        document.body.append(script);
+      } else {
+        setStatus('Förbereder …');
+      }
+      setTimeout(() => {
+        if (startButton.disabled)
+          setStatus(window.crossOriginIsolated
+            ? 'Det tar ovanligt lång tid. Prova att ladda om sidan.'
+            : 'Kan inte starta: webbläsaren tillåter inte trådar här. Prova att ladda om sidan.');
+      }, 10000);
     </script>
-    {{{ SCRIPT }}}
   </body>
 </html>
