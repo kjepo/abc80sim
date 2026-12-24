@@ -5,18 +5,44 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ABC80 i webbläsaren</title>
     <style>
-      body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #222; color: #eee; }
-      a { color: #8cf; }
-      header { background: #333; padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+      /* Colours and layout after the real ABC80: a beige case with a black front */
+      :root { --beige: #cbb68c; --light: #e6d9bb; --dark: #2a2119; --orange: #d9602b; }
+      body { font-family: Arial, Helvetica, sans-serif; margin: 0; background: #e9e7e3; color: var(--dark); }
+      a { color: #8a3510; }
+      header { background: var(--beige); border-bottom: 2px solid #a8946a; padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
       header img { display: block; }
-      select, button { font: inherit; padding: 6px 12px; }
+      header a { color: var(--dark); }
+      select, button { font: inherit; color: var(--dark); background: #f3ead3; border: 1px solid #8f7c55; border-radius: 5px; padding: 6px 12px; }
+      button { cursor: pointer; box-shadow: 0 2px 0 #8f7c55; }
+      button:active { transform: translateY(2px); box-shadow: none; }
+      button:disabled { opacity: .55; cursor: default; }
+      #start { background: var(--orange); border-color: #8f3a14; box-shadow: 0 2px 0 #8f3a14; color: #1c0a02; font-weight: bold; }
       #status { min-height: 1.2em; }
       #source { margin-left: auto; }
       main { max-width: 960px; margin: 16px auto; padding: 0 16px; }
+
+      /* The monitor, as large as fits in the window */
+      #monitor { box-sizing: border-box; width: min(100% - 16px, 1200px, max(420px, (100vh - 100px) * 1.5)); margin: 16px auto; padding: 12px;
+        border-radius: 14px; background: linear-gradient(var(--light), var(--beige) 12%, #b9a477); box-shadow: 0 10px 28px #0006, inset 0 1px 0 #fff8; }
+      #front { display: flex; gap: 1.5%; padding: 1.5%; border-radius: 6px; background: #14110f; box-shadow: inset 0 0 0 2px #000, inset 0 2px 8px #fff2; }
+      #tube { flex: 1; min-width: 0; padding: 2.2% 2.6%; background: #000; border: 3px solid #35302c; border-radius: 5% / 6.5%; box-shadow: inset 0 0 26px #ffffff1c, 0 0 0 5px #0a0908; }
+      #tube:focus-within { border-color: #7d7468; }
       /* the canvas must not have any border or padding */
       #canvas { display: block; background: black; outline: none; width: 100% !important; height: auto !important; aspect-ratio: 4 / 3; image-rendering: pixelated; }
-      #frame { border: 2px solid #555; }
-      #frame:focus-within { border-color: #8cf; }
+      #side { width: 16%; display: flex; flex-direction: column; gap: 5%; }
+      #plate { background: var(--beige); border-radius: 3px; padding: 5%; }
+      #plate > div { border: 1px solid #fff; border-radius: 5px; padding: 12% 8% 10%; }
+      #logo { font: 900 clamp(12px, 2vw, 25px)/1 Arial, sans-serif; letter-spacing: -.08em; color: #6b5d44; }
+      #logo span { font-size: .75em; letter-spacing: 0; color: var(--dark); }
+      .lamp { display: flex; justify-content: flex-end; align-items: center; gap: 8%; margin-top: 14%; font-size: clamp(6px, .75vw, 9px); white-space: nowrap; }
+      .lamp::after { content: ""; width: 9px; height: 9px; flex: none; border-radius: 50%; background: #4a1410; border: 2px solid #1a1512; }
+      .power::after, .busy .data::after { background: #ff4a35; box-shadow: 0 0 7px #ff4a35; }
+      #speaker { flex: 1; background: repeating-linear-gradient(#2e2925 0 3px, #050404 3px 9px); }
+      #knobs { display: flex; justify-content: space-around; align-items: center; padding: 6% 0; }
+      #knobs i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #eee, #777 45%, #222); }
+      #knobs i:nth-child(2) { width: 8px; height: 8px; align-self: flex-end; }
+      @media (max-width: 640px) { #side { display: none; } #monitor { padding: 8px; } }
+
       #info { margin-top: 12px; }
       details { margin: 12px 0; }
       summary { cursor: pointer; }
@@ -69,8 +95,22 @@
       <a id="source" href="https://github.com/kjepo/abc80sim">Källkod på GitHub</a>
     </header>
 
+    <div id="monitor">
+      <div id="front">
+        <div id="tube"><canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas></div>
+        <div id="side" aria-hidden="true">
+          <div id="plate"><div>
+            <div id="logo">ABC<span>80</span></div>
+            <div class="lamp data">DATA ON</div>
+            <div class="lamp power">POWER ON</div>
+          </div></div>
+          <div id="speaker"></div>
+          <div id="knobs"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+
     <main>
-      <div id="frame"><canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas></div>
       <div id="info"></div>
 
       <details open>
@@ -122,7 +162,10 @@
       { // a scope of its own, as emu.js has globals with names like run()
       const $ = (id) => document.getElementById(id);
       const canvas = $('canvas'), startButton = $('start');
-      const setStatus = (text) => { $('status').textContent = text; };
+      const setStatus = (text) => {
+        $('status').textContent = text;
+        $('monitor').classList.toggle('busy', text.endsWith('…')); // lights the DATA ON lamp
+      };
       const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
       const HINTS = {
