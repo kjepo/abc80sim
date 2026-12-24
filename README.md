@@ -5,6 +5,9 @@ around 1980. This is a fork of
 [sasq64/abc80sim](https://github.com/sasq64/abc80sim) that builds and runs
 on the Mac.
 
+<img src="docs/screenshot.png" width="640"
+     alt="The emulator in 40-column mode, showing the menu of the music program MUZAK">
+
 ## Build it on a Mac
 
 You need Apple's command line tools (`xcode-select --install`) and
@@ -27,7 +30,8 @@ current directory. `./emu --abc802` starts an ABC802 instead, and
 
 ## Try a program
 
-Type this in the emulator:
+Start with `./emu --40` to get the ABC80's usual 40-column screen, as in the
+picture above, and type:
 
 ```
 LOAD CAS:MUZAK
