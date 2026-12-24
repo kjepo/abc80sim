@@ -6,7 +6,7 @@ around 1980. This is a fork of
 on the Mac.
 
 <img src="docs/screenshot.png" width="640"
-     alt="The emulator in 40-column mode, showing the menu of the music program MUZAK">
+     alt="The game Pinball running in the emulator in 40-column mode">
 
 ## Build it on a Mac
 
@@ -34,14 +34,19 @@ Start with `./emu --40` to get the ABC80's usual 40-column screen, as in the
 picture above, and type:
 
 ```
-LOAD CAS:MUZAK
+LOAD CAS:PINBALL
 RUN
 ```
 
-Programs are read from `build/abcdir`. The emulator runs at the original
-3 MHz, so this one takes about a minute to load, and the longest ones take
-over two. To speed it up, press Ctrl-Option-3 while loading (unlimited speed)
-and Ctrl-Option-1 afterwards (back to 3 MHz).
+The emulator runs at the original 3 MHz, so this takes almost two minutes to
+load. To speed it up, press Ctrl-Option-3 while loading (unlimited speed) and
+Ctrl-Option-1 afterwards (back to 3 MHz).
+
+In [Pinball](https://github.com/kjepo/pinball), hold and release Space to
+launch the ball. `Z` is the left flipper, `M` or `-` the right one, and Space
+moves both.
+
+There are more programs in `build/abcdir`, such as `MUZAK`, which plays music.
 
 `SAVE "CAS:name"` and `LIST "CAS:name"` write a program back to the same
 folder (ABC80 only), as `name.bac` (tokenized) and `name.bas` (text).
