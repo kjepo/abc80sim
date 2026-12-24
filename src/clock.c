@@ -99,12 +99,38 @@ void timer_destroy()
     SDL_DestroyMutex(z80threadlock);
 }
 
+/* Reference point tying TSTATE to nstime(); used by the CPU thread only */
+static uint64_t ref_time, ref_tstate;
+
+/*
+ * The CPU runs in bursts, up to a whole timer tick ahead of real time, and
+ * then sleeps.  Anything that needs the timing within a burst (sound) wants
+ * the time the current TSTATE is due, not the time it happens to execute.
+ */
+uint64_t timer_tstate_time(void)
+{
+    const uint64_t now = nstime();
+    int64_t ahead;
+
+    if (!limit_speed || !ref_time)
+        return now;
+
+    SDL_LockMutex(z80threadlock);
+    ahead = (int64_t)(ref_time - now) +
+            (int64_t)((TSTATE - ref_tstate) * ns_per_tstate);
+    SDL_UnlockMutex(z80threadlock);
+
+    /* The CPU can't keep up, or the speed just changed: use real time */
+    if (ahead < -MS(40) || ahead > MS(40))
+        return now;
+    return now + ahead;
+}
+
 /* See if it is time to slow down a bit */
 static void consider_napping(uint64_t now, uint64_t next)
 {
     uint64_t when;
     int64_t ahead, behind;
-    static uint64_t ref_time, ref_tstate;
 
     if (unlikely(now <= ref_time || TSTATE <= ref_tstate))
         goto weird;

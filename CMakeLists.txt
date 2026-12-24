@@ -73,6 +73,7 @@ set(SOURCES
     src/screenshot.c
     src/sdlscrn.cpp
     src/simprint.c
+    src/sn76477.c
     src/sound.c
     src/tapedeck.c
     src/trace.c
@@ -121,5 +122,10 @@ else()
     target_include_directories(wav2cas PRIVATE src)
     target_compile_options(wav2cas PRIVATE ${FLAGS})
     target_link_libraries(wav2cas PRIVATE m)
+
+    # Sound chip (port 6) sequences -> WAV, for comparing with real hardware
+    add_executable(sn76477wav tools/sn76477wav.c src/sn76477.c)
+    target_compile_options(sn76477wav PRIVATE ${FLAGS})
+    target_link_libraries(sn76477wav PRIVATE m)
 endif()
 
