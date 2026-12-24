@@ -22,20 +22,21 @@
 #        define WHICHCLOCK CLOCK_REALTIME
 #    endif
 
-static time_t tv_sec_zero;
+/* Baseline in ns since the epoch, so nstime() starts near 0 after init */
+static uint64_t t_zero;
 
 uint64_t nstime(void)
 {
     struct timespec ts;
     clock_gettime(WHICHCLOCK, &ts);
-    return ((ts.tv_sec - tv_sec_zero) * UINT64_C(1000000000)) + ts.tv_nsec;
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + ts.tv_nsec - t_zero;
 }
 
 void nstime_init(void)
 {
     struct timespec ts;
     clock_gettime(WHICHCLOCK, &ts);
-    tv_sec_zero = ts.tv_sec;
+    t_zero = (uint64_t)ts.tv_sec * UINT64_C(1000000000) + ts.tv_nsec;
 }
 
 #elif defined(__WIN32__)
@@ -94,15 +95,16 @@ void mynssleep(uint64_t until, uint64_t since)
 
 #elif defined(HAVE_GETTIMEOFDAY)
 
-static time_t tv_sec_zero;
+/* Baseline in ns since the epoch, so nstime() starts near 0 after init */
+static uint64_t t_zero;
 
 uint64_t nstime(void)
 {
     struct timeval tv;
 
     gettimeofday(&tv, NULL);
-    return ((tv.tv_sec - tv_sec_zero) * UINT64_C(1000000000)) +
-           (tv.tv_usec * UINT64_C(1000));
+    return (uint64_t)tv.tv_sec * UINT64_C(1000000000) +
+           tv.tv_usec * UINT64_C(1000) - t_zero;
 }
 
 void nstime_init(void)
@@ -110,7 +112,8 @@ void nstime_init(void)
     struct timeval tv;
 
     gettimeofday(&tv, NULL);
-    tv_sec_zero = tv.tv_sec;
+    t_zero = (uint64_t)tv.tv_sec * UINT64_C(1000000000) +
+             tv.tv_usec * UINT64_C(1000);
 }
 
 #else
@@ -123,9 +126,10 @@ void mynssleep(uint64_t until, uint64_t since)
 {
     (void)since;
     struct timespec req;
+    uint64_t abstime = until + t_zero; /* Back to absolute ns since epoch */
 
-    req.tv_sec = until / UINT64_C(1000000000) + tv_sec_zero;
-    req.tv_nsec = until % UINT64_C(1000000000);
+    req.tv_sec = abstime / UINT64_C(1000000000);
+    req.tv_nsec = abstime % UINT64_C(1000000000);
 
     clock_nanosleep(WHICHCLOCK, TIMER_ABSTIME, &req, NULL);
 }

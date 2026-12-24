@@ -348,11 +348,27 @@ static uint8_t abc80_in(uint8_t port)
 
     case (56 & 0x17):
         if (faketype) {
+            /*
+             * The ROM reads this port twice per keystroke: once to see
+             * the strobe (bit 7), then again to fetch the code with
+             * bit 7 cleared.  So we must keep the code readable here and
+             * only drop the strobe; the key is retired on release (see
+             * keyboard_up), which is what stops a direct INP(56) poll
+             * from repeating the code forever.
+             */
             v = keyb_fakedata;
             keyb_fakedata &= ~0x80;
         } else {
             unsigned int kbd = keyb_data;
-            v = (kbd & 0x7f) | ((kbd & KEYB_DOWN) ? 0x80 : 0);
+            /*
+             * Port 56 reports (code | 0x80) while a key is physically
+             * held, and 0 when nothing is pressed.  Once KEYB_DOWN is
+             * gone the low 7 bits still hold the last code, so we must
+             * not leak them: a direct INP(56) poll (one that doesn't
+             * mask bit 7) would otherwise keep reading the released key
+             * forever.
+             */
+            v = (kbd & KEYB_DOWN) ? ((kbd & 0x7f) | 0x80) : 0;
         }
         break;
 
@@ -456,6 +472,14 @@ unsigned int keyboard_up(void)
 
     rv = kbd = keyb_data;
     cmpxchg(&keyb_data, &kbd, kbd & ~KEYB_DOWN);
+
+    /*
+     * Retire any pending fake keystroke too, so that in faketype mode a
+     * direct INP(56) poll reads back as idle (0) once the key is up,
+     * instead of repeating the last code.  Harmless when !faketype
+     * (keyb_fakedata is unused there).
+     */
+    keyb_fakedata = 0;
 
     return rv;
 }

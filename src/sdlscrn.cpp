@@ -58,6 +58,20 @@ static struct argb
 /* Mutex for interaction with the CPU thread */
 static SDL_mutex* screen_mutex;
 
+/* Clipboard paste state (see keyboard_paste_clipboard/poll below) */
+#define PASTE_HOLD_TICKS 2 /* vsync ticks to hold each key down */
+enum paste_state
+{
+    PASTE_PRESS = 0, /* default: press the next key */
+    PASTE_HOLD       /* key held down, counting down to release */
+};
+static SDL_mutex* paste_mutex;
+static uint8_t* paste_buf;
+static size_t paste_len;
+static size_t paste_pos;
+static int paste_timer;
+static enum paste_state paste_phase;
+
 #define VRAM_SIZE 2048
 #define VRAM_MASK (VRAM_SIZE - 1)
 
@@ -114,6 +128,7 @@ struct sdl_data
     SDL_Window* window; /* SDL_Window object */
     SDL_Renderer* renderer; /* SDL_Renderer object */
     SDL_Texture* texture;  /* SDL_Texture object */
+    SDL_Surface* surface;  /* Offscreen pixel buffer (uploaded to texture) */
     Uint32 colors[NCOLORS];
     int lock_count;   /* Lock nesting count */
     uint64_t updated; /* Time stamp of last update */
@@ -194,13 +209,13 @@ template <int MODEL> static inline uint8_t screendata(uint8_t y, uint8_t x)
 static void lock_screen(struct sdl_data* s)
 {
     if (!s->lock_count++)
-        SDL_LockSurface(SDL_GetWindowSurface(s->window));
+        SDL_LockSurface(s->surface);
 }
 
 static void unlock_screen(struct sdl_data* s)
 {
     if (s->lock_count > 0)
-        SDL_UnlockSurface(SDL_GetWindowSurface(s->window));
+        SDL_UnlockSurface(s->surface);
     else if (unlikely(s->lock_count < 0))
         abort(); /* SHOULD NEVER HAPPEN */
 
@@ -254,7 +269,7 @@ static void put_screen(struct sdl_data* s, unsigned int tx, unsigned int ty,
     bgp = s->colors[bg];
     fgp = s->colors[fg];
 
-    pixelp = ((uint32_t*)SDL_GetWindowSurface(s->window)->pixels) +
+    pixelp = ((uint32_t*)s->surface->pixels) +
              ty * PX_WIDTH * FONT_YSIZE * FONT_YDUP +
              ((tx * FONT_XSIZE * FONT_XDUP) << vdu.mode40);
 
@@ -290,7 +305,7 @@ static void update_screen(struct sdl_data* s)
     if (s->lock_count > 0)
         return;
 
-    SDL_Surface *surf = SDL_GetWindowSurface(s->window);
+    SDL_Surface *surf = s->surface;
     SDL_UpdateTexture(s->texture, NULL, surf->pixels, surf->pitch);
     SDL_RenderClear(s->renderer);
     SDL_RenderCopy(s->renderer, s->texture, NULL, NULL);
@@ -355,7 +370,7 @@ void setmode40(bool m40)
 static struct sdl_data* init_sdl_data(struct sdl_data* s)
 {
     int i;
-    SDL_Surface *surf = SDL_GetWindowSurface(s->window);
+    SDL_Surface *surf = s->surface;
 
     if (unlikely(!s || !surf))
         return NULL;
@@ -430,6 +445,20 @@ void screen_init(bool width40, bool color)
                                SDL_TEXTUREACCESS_STREAMING,
                                PX_WIDTH, PX_HEIGHT);
 
+    /*
+     * Offscreen pixel buffer that put_screen() draws into and update_screen()
+     * uploads to the texture. We cannot use SDL_GetWindowSurface() here: that
+     * is incompatible with a window that owns a renderer (it returns NULL).
+     * ARGB8888 to match the texture format above.
+     */
+    rscreen.surface = SDL_CreateRGBSurface(0, PX_WIDTH, PX_HEIGHT, 32,
+                                           0x00ff0000, 0x0000ff00,
+                                           0x000000ff, 0);
+    if (rscreen.surface == NULL) {
+        fprintf(stderr, "Failed to create screen surface: %s\n", SDL_GetError());
+        exit(EXIT_FAILURE);
+    }
+
     /* No mouse cursor in full screen mode */
     if (!window)
         SDL_ShowCursor(SDL_DISABLE);
@@ -464,6 +493,7 @@ void screen_init(bool width40, bool color)
 
     /* Create interlock mutex */
     screen_mutex = SDL_CreateMutex();
+    paste_mutex = SDL_CreateMutex();
 
     if (!init_sdl_data(&rscreen))
         return;
@@ -504,20 +534,212 @@ enum kshift
 
 static int keyshift_from_event(SDL_Event *event)
 {
-    return ((event->key.keysym.mod & (KMOD_LALT | KMOD_RALT)) ? KSH_ALT
-                                                                  : 0) |
-            ((event->key.keysym.mod & (KMOD_LCTRL | KMOD_RCTRL)) ? KSH_CTRL
-                                                                : 0) |
-            ((event->key.keysym.mod & (KMOD_LSHIFT | KMOD_RSHIFT))
-                    ? KSH_SHIFT
-                    : 0);
+    /*
+     * keysym.mod is only valid for SDL_KEYDOWN/SDL_KEYUP, where event->key
+     * is the active union member.  For other events (notably SDL_TEXTINPUT,
+     * where event->text is active) reading event->key.keysym.mod returns
+     * garbage that overlaps the text buffer -- which, when it happened to
+     * carry the Alt bit, caused typed characters to be silently dropped.
+     * Fall back to the live modifier state for non-key events.
+     */
+    Uint16 mod = (event->type == SDL_KEYDOWN || event->type == SDL_KEYUP)
+                     ? event->key.keysym.mod
+                     : SDL_GetModState();
+
+    return ((mod & KMOD_ALT) ? KSH_ALT : 0) |
+           ((mod & KMOD_CTRL) ? KSH_CTRL : 0) |
+           ((mod & KMOD_SHIFT) ? KSH_SHIFT : 0);
+}
+
+/*
+ * Translate a Unicode code point to the corresponding ABC keyboard byte,
+ * applying the same national-character and control-key remapping used for
+ * live text input.  "kshift" carries the active modifier keys (KSH_*).
+ * Returns the ABC byte, or a negative value if the character is unsupported.
+ */
+static int abc_keysym_from_unicode(int cp, int kshift)
+{
+    int mysym = cp;
+
+    switch ((wchar_t)cp) {
+    case L'¤':
+        mysym = '$';
+        break;
+    case L'É':
+        mysym = '@';
+        break;
+    case L'Å':
+        mysym = ']';
+        break;
+    case L'Ä':
+        mysym = '[';
+        break;
+    case L'Ö':
+        mysym = '\\';
+        break;
+    case L'Ü':
+        mysym = '^';
+        break;
+    case L'é':
+        mysym = '`';
+        break;
+    case L'å':
+        mysym = '}';
+        break;
+    case L'ä':
+        mysym = '{';
+        break;
+    case L'ö':
+        mysym = '|';
+        break;
+    case L'ü':
+        mysym = '~';
+        break;
+    case L'<':
+    case L'>':
+        if (kshift & KSH_CTRL)
+            mysym = 127;
+        break;
+    case L'§':
+    case L'½':
+        mysym = 127;
+        break;
+    default:
+        break;
+    }
+
+    if (!(mysym & ~0x1f)) {
+        /* Shift+Ctrl -> invert bit 4 */
+        if (kshift == (KSH_CTRL | KSH_SHIFT))
+            mysym ^= 0x10;
+    }
+
+    return mysym;
+}
+
+/*
+ * Clipboard paste.
+ *
+ * The emulated keyboard is a single-key state machine, so a pasted string
+ * cannot be injected all at once: each character has to be pressed and then
+ * released in turn, paced slowly enough for the ROM keyboard scanner to see
+ * it.  keyboard_paste_clipboard() (event thread) decodes the clipboard into
+ * a buffer of ABC bytes; keyboard_paste_poll() (CPU thread, driven by the
+ * vsync tick) feeds them out one key at a time.
+ */
+static void keyboard_paste_clipboard(void)
+{
+    char* text = SDL_GetClipboardText();
+    if (!text || !*text) {
+        SDL_free(text);
+        return;
+    }
+
+    /* Worst case one ABC byte per input byte */
+    uint8_t* buf = (uint8_t*)malloc(SDL_strlen(text));
+    size_t n = 0;
+
+    if (buf) {
+        const unsigned char* p = (const unsigned char*)text;
+        while (*p) {
+            int cp;
+
+            /* Minimal UTF-8 decode (1-3 byte forms cover Latin-1/Swedish) */
+            if (p[0] < 0x80) {
+                cp = p[0];
+                p += 1;
+            } else if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+                cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+                p += 2;
+            } else if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 &&
+                       (p[2] & 0xC0) == 0x80) {
+                cp = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) |
+                     (p[2] & 0x3F);
+                p += 3;
+            } else {
+                p += 1; /* skip invalid/unsupported byte */
+                continue;
+            }
+
+            /* Normalize line endings to a single carriage return (Enter) */
+            if (cp == '\r')
+                continue; /* drop CR; the following LF becomes the break */
+            if (cp == '\n')
+                cp = '\r';
+
+            int sym = abc_keysym_from_unicode(cp, 0);
+            if (sym >= 0 && sym <= 0xff)
+                buf[n++] = (uint8_t)sym;
+        }
+    }
+
+    SDL_free(text);
+
+    SDL_LockMutex(paste_mutex);
+    free(paste_buf);
+    if (n) {
+        paste_buf = buf;
+        paste_len = n;
+    } else {
+        free(buf);
+        paste_buf = NULL;
+        paste_len = 0;
+    }
+    paste_pos = 0;
+    paste_phase = PASTE_PRESS;
+    paste_timer = 0;
+    SDL_UnlockMutex(paste_mutex);
+}
+
+static void keyboard_paste_poll(void)
+{
+    if (!paste_buf)
+        return;
+
+    SDL_LockMutex(paste_mutex);
+    if (paste_buf) {
+        switch (paste_phase) {
+        case PASTE_PRESS:
+            if (paste_pos >= paste_len) {
+                free(paste_buf);
+                paste_buf = NULL;
+                paste_len = paste_pos = 0;
+            } else {
+                keyboard_down(paste_buf[paste_pos]);
+                paste_phase = PASTE_HOLD;
+                paste_timer = PASTE_HOLD_TICKS;
+            }
+            break;
+        case PASTE_HOLD:
+            if (--paste_timer <= 0) {
+                keyboard_up();
+                paste_pos++;
+                paste_phase = PASTE_PRESS;
+            }
+            break;
+        }
+    }
+    SDL_UnlockMutex(paste_mutex);
+}
+
+/* Modifier keys (shift/ctrl/alt/gui) have contiguous scancodes */
+static inline bool is_modifier_scancode(SDL_Scancode sc)
+{
+    return sc >= SDL_SCANCODE_LCTRL && sc <= SDL_SCANCODE_RGUI;
 }
 
 void event_loop(void)
 {
     SDL_Event event;
-    static int keyboard_scan = -1, /* No key currently down */
-               pend_keyboard_scan = -1;
+    /*
+     * Count of physical (non-modifier) keys currently held down.  The
+     * emulated keyboard is a single-key device, so we keep KEYB_DOWN
+     * asserted as long as any key is down and release it only when the
+     * last one comes up.  This is robust against overlapping keystrokes,
+     * unlike matching a single remembered scancode (which could desync and
+     * leave a key stuck "down" forever -> dead keyboard).
+     */
+    static int keys_held = 0;
     int kshift;
 
 #ifdef __EMSCRIPTEN__
@@ -528,6 +750,18 @@ void event_loop(void)
         switch (event.type) {
         case SDL_KEYDOWN:
             kshift = keyshift_from_event(&event);
+
+            /* Track physically-held keys (ignore auto-repeat and modifiers) */
+            if (!event.key.repeat &&
+                !is_modifier_scancode(event.key.keysym.scancode))
+                keys_held++;
+
+            if ((event.key.keysym.mod & KMOD_GUI) &&
+                event.key.keysym.sym == SDLK_v) {
+                /* Cmd-V: paste the clipboard as keystrokes */
+                keyboard_paste_clipboard();
+                break;
+            }
 
             if (kshift & KSH_ALT) {
                 /* Alt+key are special functions */
@@ -621,26 +855,37 @@ void event_loop(void)
                     break;
 
                 default:
-                    if (kshift & KSH_CTRL)
-                        mysym = event.key.keysym.scancode;
+                    /*
+                     * Ctrl+key -> ASCII control code.  Use the keysym (the
+                     * ASCII value of the key) and mask to the low 5 bits, the
+                     * standard control-code mapping: Ctrl-C ('c'=0x63) -> 3,
+                     * which is BASIC's break.  (The old code sent the SDL
+                     * scancode instead, which is off by 3 for letters, so
+                     * Ctrl-C delivered 6 and never broke a running program.)
+                     */
+                    if ((kshift & KSH_CTRL) && event.key.keysym.sym >= 0x40 &&
+                        event.key.keysym.sym <= 0x7f)
+                        mysym = event.key.keysym.sym & 0x1f;
                     break;
                 }
-                if (mysym >= 0) {
-                    /* Remember which key so we can tell when it is released */
-                    keyboard_scan = event.key.keysym.scancode;
+                if (mysym >= 0)
                     keyboard_down(mysym);
-                } else
-                    pend_keyboard_scan = event.key.keysym.scancode;
             }
             break;
         case SDL_KEYUP:
-            if (event.key.keysym.scancode == keyboard_scan)
-                keyboard_up();
+            if (!is_modifier_scancode(event.key.keysym.scancode)) {
+                if (keys_held > 0)
+                    keys_held--;
+                if (keys_held == 0)
+                    keyboard_up(); /* last key released */
+            }
             break;
         case SDL_TEXTINPUT: {
             kshift = keyshift_from_event(&event);
             if (kshift & KSH_ALT)
                 break;
+            if (SDL_GetModState() & KMOD_GUI)
+                break; /* e.g. Cmd-V: handled as paste, not as text */
 
             int mysym = -1;
             switch (SDL_strlen(event.text.text)) {
@@ -660,65 +905,20 @@ void event_loop(void)
                 break; // Not a supported character.
             }
 
-            switch ((wchar_t)mysym) {
-            case L'¤':
-                mysym = '$';
-                break;
-            case L'É':
-                mysym = '@';
-                break;
-            case L'Å':
-                mysym = ']';
-                break;
-            case L'Ä':
-                mysym = '[';
-                break;
-            case L'Ö':
-                mysym = '\\';
-                break;
-            case L'Ü':
-                mysym = '^';
-                break;
-            case L'é':
-                mysym = '`';
-                break;
-            case L'å':
-                mysym = '}';
-                break;
-            case L'ä':
-                mysym = '{';
-                break;
-            case L'ö':
-                mysym = '|';
-                break;
-            case L'ü':
-                mysym = '~';
-                break;
-            case L'<':
-            case L'>':
-                if (kshift & KSH_CTRL)
-                    mysym = 127;
-                break;
-            case L'§':
-            case L'½':
-                mysym = 127;
-                break;
-            default:
-                break;
-            }
+            if (mysym >= 0)
+                mysym = abc_keysym_from_unicode(mysym, kshift);
 
-            if (!(mysym & ~0x1f)) {
-                /* Shift+Ctrl -> invert bit 4 */
-                if (kshift == (KSH_CTRL | KSH_SHIFT))
-                    mysym ^= 0x10;
-            }
-            if (mysym >= 0) {
-                /* Remember which key so we can tell when it is released */
-                keyboard_scan = pend_keyboard_scan;
+            if (mysym >= 0)
                 keyboard_down(mysym);
-            }
         } break;
 
+        case SDL_WINDOWEVENT:
+            /* On focus loss we may miss KEYUPs; release everything */
+            if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                keys_held = 0;
+                keyboard_up();
+            }
+            break;
         case SDL_USEREVENT:
             /* Time to update the screen */
             refresh_screen(&rscreen, false);
@@ -747,6 +947,8 @@ void vsync_screen(void)
     }
 
     trigger_refresh();
+
+    keyboard_paste_poll();
 
     if (unlikely(dump_memory_now)) {
         dm = xchg(&dump_memory_now, DUMP_NONE);

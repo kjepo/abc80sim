@@ -7,6 +7,52 @@
 
 #include <wchar.h>
 
+/*
+ * Host filenames are always UTF-8, whatever the C locale says.  (The
+ * locale-dependent wctomb()/mbtowc() produced Latin-1 in the default "C"
+ * locale, which e.g. macOS rejects as a filename, so names with
+ * Swedish letters could neither be saved nor loaded.)
+ */
+static int utf8_put(char* dst, wchar_t wc)
+{
+    uint32_t c = (uint32_t)wc;
+
+    if (c < 0x80) {
+        dst[0] = c;
+        return 1;
+    } else if (c < 0x800) {
+        dst[0] = 0xc0 | (c >> 6);
+        dst[1] = 0x80 | (c & 0x3f);
+        return 2;
+    } else {
+        dst[0] = 0xe0 | (c >> 12);
+        dst[1] = 0x80 | ((c >> 6) & 0x3f);
+        dst[2] = 0x80 | (c & 0x3f);
+        return 3;
+    }
+}
+
+/* Decode one character; returns bytes used, 0 at end of string.  A byte
+   that is not valid UTF-8 is taken as a Latin-1 character by itself. */
+static int utf8_get(wchar_t* wc, const char* s)
+{
+    const uint8_t* p = (const uint8_t*)s;
+
+    if (!p[0])
+        return 0;
+    if (p[0] >= 0xc2 && p[0] <= 0xdf && (p[1] & 0xc0) == 0x80) {
+        *wc = ((p[0] & 0x1f) << 6) | (p[1] & 0x3f);
+        return 2;
+    }
+    if (p[0] >= 0xe0 && p[0] <= 0xef && (p[1] & 0xc0) == 0x80 &&
+        (p[2] & 0xc0) == 0x80) {
+        *wc = ((p[0] & 0x0f) << 12) | ((p[1] & 0x3f) << 6) | (p[2] & 0x3f);
+        return 3;
+    }
+    *wc = p[0];
+    return 1;
+}
+
 void unmangle_filename(char* dst, const char* src)
 {
     static const wchar_t my_tolower[257] =
@@ -25,19 +71,17 @@ void unmangle_filename(char* dst, const char* src)
         L"\360\361\362\363\364\365\366\367\370\371\372\373\374\375\376\377";
     int i;
 
-    wctomb(NULL, 0);
-
     for (i = 0; i < 8; i++) {
         if (*src != ' ')
-            dst += wctomb(dst, my_tolower[(unsigned char)*src]);
+            dst += utf8_put(dst, my_tolower[(unsigned char)*src]);
         src++;
     }
 
     if (memcmp(src, "   ", 3) && memcmp(src, "Ufd", 3)) {
-        dst += wctomb(dst, L'.');
+        dst += utf8_put(dst, L'.');
         for (i = 0; i < 3; i++) {
             if (*src != ' ')
-                dst += wctomb(dst, my_tolower[(unsigned char)*src]);
+                dst += utf8_put(dst, my_tolower[(unsigned char)*src]);
             src++;
         }
     }
@@ -66,10 +110,8 @@ void mangle_filename(char* dst, const char* src)
     memset(dst, ' ', 11);
     dst[11] = '\0';
 
-    mbtowc(NULL, NULL, 0); /* Reset the shift state */
-
     d = dst;
-    while (d < dst + 11 && (n = mbtowc(&sc, s, (size_t)~0)) > 0) {
+    while (d < dst + 11 && (n = utf8_get(&sc, s)) > 0) {
         s += n;
 
         if ((scp = wcschr(srcset, sc))) {
