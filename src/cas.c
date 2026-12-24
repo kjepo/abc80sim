@@ -34,6 +34,11 @@ static unsigned int bytectr; /* Byte counter for ABC800 */
 static int block_nr = -1;
 static struct abcdata abc;
 
+/* ABC80 SAVE capture (defined below) */
+static void cas_write_reset(void);
+static void cas_write_close(void);
+static void cas_write_edge(void);
+
 /* True if there is nothing on the "tape" right now */
 static inline bool cas_idle(void)
 {
@@ -76,6 +81,10 @@ static void cas_enable(bool enable)
 {
     if (tracing(TRACE_CAS))
         fprintf(tracef, "CAS: motor %s\n", enable ? "on" : "off");
+
+    /* Finalize any SAVE in progress and reset write-capture state */
+    cas_write_close();
+    cas_write_reset();
 
     /* Reset the cassette file position */
     block_nr = -1;
@@ -266,6 +275,237 @@ static bool cas_edge(void)
 }
 
 /*
+ * Cassette WRITE capture (ABC80 SAVE -> host file)
+ *
+ * On the ABC80, SAVE bit-bangs the cassette signal on PIO port B bit 6
+ * (0x40) using an FM/biphase encoding: every bit cell starts with a level
+ * transition, and a "1" bit has an extra transition in the middle of the
+ * cell.  So a "0" bit is one long half-period (~4000 T-states) and a "1" bit
+ * is two short half-periods (~2000 T-states each).  Bits are sent LSB-first
+ * and assembled into the very same on-tape struct cas_block used for reading.
+ *
+ * We watch the PB6 transitions, FM-decode them into bits, hunt for the
+ * 16 16 16 02 (sync + STX) preamble, collect the block body, and only act
+ * once ETX and the checksum verify (which makes false triggers during a
+ * LOAD effectively impossible).  The filename block (blktype 0xff) names the
+ * host file in cas_path; data blocks (blktype 0x00) are its 253-byte payloads,
+ * stored verbatim so LOAD CAS: reads them straight back.
+ */
+#define CAS_HALF_THRESHOLD 3000 /* T-states: midpoint of ~2000/~4000 halves */
+#define CAS_HALF_GAP 20000      /* T-states: a silence/motor-start gap */
+#define CAS_SYNC 0x02161616u    /* 16,16,16,02 as received (LSB-first) bits */
+#define WBLOCK_LEN 259          /* blktype + blkno[2] + data[253] + etx + csum[2] */
+
+static struct host_file* out_hf;
+static enum cas_save_mode {        /* how the current file's data is stored */
+    CAS_MODE_UNKNOWN,
+    CAS_MODE_BINARY, /* tokenized program (SAVE): blocks written verbatim */
+    CAS_MODE_TEXT    /* ASCII listing (LIST): ETX-framed text, CR line ends */
+} cas_save_mode;
+static bool cas_text_eof;          /* text save: trailing EOF block seen */
+static uint64_t cas_last_edge;     /* TSTATE of the previous PB6 transition */
+static bool cas_have_last_edge;    /* cas_last_edge is valid */
+static bool cas_short_pending;     /* one short half seen, awaiting its pair */
+static uint32_t cas_sync_sr;       /* sync-hunt shift register */
+static bool cas_in_block;          /* collecting a block body */
+static unsigned int cas_byte_bits; /* bits accumulated in cas_cur_byte */
+static uint8_t cas_cur_byte;
+static unsigned int cas_block_len; /* bytes collected into wblock */
+static uint8_t wblock[WBLOCK_LEN]; /* block body, from blktype to csum */
+
+/*
+ * An ABC text (LIST) data block is ASCII text terminated by an ETX (0x03)
+ * and zero-padded to 253 bytes; a tokenized (SAVE) block is 253 arbitrary
+ * bytes.  Decide from the first data block which kind we are capturing.
+ */
+static bool block_is_text(const uint8_t* data)
+{
+    int i, p = -1;
+
+    for (i = 0; i < 253; i++) {
+        if (data[i] == 0x03) {
+            p = i;
+            break;
+        }
+    }
+    if (p < 1)
+        return false; /* No ETX, or empty content */
+
+    for (i = 0; i < p; i++) {
+        uint8_t c = data[i];
+        if (c != '\r' && c != '\n' && c != '\t' && (c < 0x20 || c > 0x7e))
+            return false; /* Not plain text before the ETX */
+    }
+    for (i = p + 1; i < 253; i++) {
+        if (data[i])
+            return false; /* Must be zero padding after the ETX */
+    }
+    return true;
+}
+
+/* Write one text data block: text up to the ETX, with CR -> host newline */
+static void cas_write_text_block(const uint8_t* data)
+{
+    int i, p = 253;
+    bool empty = true;
+
+    if (cas_text_eof)
+        return;
+
+    for (i = 0; i < 253; i++) {
+        if (data[i] == 0x03) {
+            p = i;
+            break;
+        }
+    }
+    for (i = 0; i < p; i++) {
+        if (data[i]) {
+            empty = false;
+            break;
+        }
+    }
+    if (empty) {
+        cas_text_eof = true; /* 6-zero + ETX EOF block: stop here */
+        return;
+    }
+    for (i = 0; i < p; i++) {
+        uint8_t c = data[i];
+        putc(c == '\r' ? '\n' : c, out_hf->f);
+    }
+}
+
+static void cas_write_reset(void)
+{
+    cas_save_mode = CAS_MODE_UNKNOWN;
+    cas_text_eof = false;
+    cas_have_last_edge = false;
+    cas_short_pending = false;
+    cas_sync_sr = 0;
+    cas_in_block = false;
+    cas_byte_bits = 0;
+    cas_cur_byte = 0;
+    cas_block_len = 0;
+}
+
+/* Finalize and close any file currently being saved */
+static void cas_write_close(void)
+{
+    if (out_hf) {
+        if (tracing(TRACE_CAS))
+            fprintf(tracef, "CAS: saved file %s closed\n", out_hf->filename);
+        close_file(&out_hf);
+    }
+}
+
+/* A complete, framed block body has been collected in wblock[] */
+static void cas_write_block(void)
+{
+    const uint8_t blktype = wblock[0];
+    const uint8_t* data = wblock + 3;
+    const uint8_t etx = wblock[256];
+    const uint16_t csum = wblock[257] | (wblock[258] << 8);
+    uint16_t chk = 0;
+    int i;
+
+    for (i = 0; i < 257; i++)
+        chk += wblock[i];
+
+    if (etx != 0x03 || chk != csum)
+        return; /* Not a real block (false sync) - ignore */
+
+    if (blktype == 0xff) {
+        /* Filename block: (re)create the host file */
+        char casfile[64];
+
+        cas_write_close();
+        cas_save_mode = CAS_MODE_UNKNOWN;
+        cas_text_eof = false;
+        unmangle_filename(casfile, (const char*)data);
+        out_hf = open_host_file(HF_BINARY, cas_path, casfile,
+                                O_WRONLY | O_CREAT | O_TRUNC);
+        if (tracing(TRACE_CAS)) {
+            fprintf(tracef, "CAS: SAVE to %s (%8.8s.%3.3s) %s\n", casfile, data,
+                    data + 8, out_hf ? "opened" : "FAILED");
+        }
+    } else if (out_hf && out_hf->f) {
+        /* Data block: the first one tells us text (LIST) vs binary (SAVE) */
+        if (cas_save_mode == CAS_MODE_UNKNOWN)
+            cas_save_mode = block_is_text(data) ? CAS_MODE_TEXT : CAS_MODE_BINARY;
+
+        if (cas_save_mode == CAS_MODE_TEXT)
+            cas_write_text_block(data); /* ASCII listing -> host text file */
+        else
+            fwrite(data, 1, 253, out_hf->f); /* tokenized -> verbatim */
+
+        if (tracing(TRACE_CAS)) {
+            fprintf(tracef, "CAS: SAVE %s block %u written\n",
+                    cas_save_mode == CAS_MODE_TEXT ? "text" : "data",
+                    wblock[1] | (wblock[2] << 8));
+        }
+    }
+}
+
+/* Feed one FM-decoded data bit into the block assembler */
+static void cas_write_bit(uint8_t bit)
+{
+    if (!cas_in_block) {
+        cas_sync_sr = (cas_sync_sr >> 1) | ((uint32_t)bit << 31);
+        if (cas_sync_sr == CAS_SYNC) {
+            cas_in_block = true;
+            cas_byte_bits = 0;
+            cas_cur_byte = 0;
+            cas_block_len = 0;
+        }
+        return;
+    }
+
+    cas_cur_byte |= bit << cas_byte_bits;
+    if (++cas_byte_bits == 8) {
+        if (cas_block_len < WBLOCK_LEN)
+            wblock[cas_block_len++] = cas_cur_byte;
+        cas_cur_byte = 0;
+        cas_byte_bits = 0;
+        if (cas_block_len == WBLOCK_LEN) {
+            cas_write_block();
+            cas_in_block = false;
+            cas_sync_sr = 0;
+        }
+    }
+}
+
+/* Called on every PB6 transition while the cassette motor is on */
+static void cas_write_edge(void)
+{
+    uint64_t now = TSTATE;
+    uint64_t dt;
+
+    if (!cas_have_last_edge) {
+        cas_have_last_edge = true;
+        cas_last_edge = now;
+        return;
+    }
+
+    dt = now - cas_last_edge;
+    cas_last_edge = now;
+
+    if (dt > CAS_HALF_GAP) {
+        /* Silence (motor start / between operations): resync */
+        cas_short_pending = false;
+        cas_sync_sr = 0;
+        cas_in_block = false;
+        cas_byte_bits = 0;
+    } else if (dt >= CAS_HALF_THRESHOLD) {
+        cas_short_pending = false;
+        cas_write_bit(0); /* long half-period => data bit 0 */
+    } else if (cas_short_pending) {
+        cas_short_pending = false;
+        cas_write_bit(1); /* two short halves => data bit 1 */
+    } else {
+        cas_short_pending = true;
+    }
+}
+
+/*
  * ABC80 PIO interfacing
  */
 static inline int pio_eoi(struct z80_irq*);
@@ -376,6 +616,10 @@ void abc80_piob_out(uint8_t port, uint8_t v)
     switch (port & 1) {
     case 0: /* Data port */
         portb.out = v;
+
+        /* SAVE capture: FM-decode every PB6 (0x40) transition */
+        if ((v ^ old) & portb.mask & 0x40)
+            cas_write_edge();
 
         /* Cassette relay */
         if ((v ^ old) & portb.mask & 0x20)

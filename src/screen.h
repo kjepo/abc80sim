@@ -12,6 +12,7 @@ extern void screen_flush(void);
 extern void setmode40(bool);
 
 extern void event_loop(void);
+extern void screen_set_title(const char* title); /* NULL: original title */
 extern void key_check(void);
 
 extern volatile int event_pending;

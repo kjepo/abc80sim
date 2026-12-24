@@ -59,6 +59,8 @@ set(SOURCES
     src/abcio.c
     src/abcmem.c
     src/cas.c
+    src/casdecode.c
+    src/castape.c
     src/clock.c
     src/console.c
     src/disk.c
@@ -72,7 +74,9 @@ set(SOURCES
     src/sdlscrn.cpp
     src/simprint.c
     src/sound.c
+    src/tapedeck.c
     src/trace.c
+    src/wavfile.c
     src/z80.c
     src/z80dis.c
     src/z80irq.c
@@ -111,5 +115,11 @@ else()
         COMMENT "Copying examples"
     )
     add_dependencies(emu copy_examples)
+
+    # Cassette audio (WAV) -> ABC80 files
+    add_executable(wav2cas tools/wav2cas.c src/casdecode.c src/castape.c src/wavfile.c)
+    target_include_directories(wav2cas PRIVATE src)
+    target_compile_options(wav2cas PRIVATE ${FLAGS})
+    target_link_libraries(wav2cas PRIVATE m)
 endif()
 

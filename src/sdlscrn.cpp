@@ -12,6 +12,7 @@ extern "C"
 //#include "nstime.h"
 #include "screen.h"
 #include "screenshot.h"
+#include "tapedeck.h"
 #include "trace.h"
 #include "z80.h"
 }
@@ -795,6 +796,10 @@ void event_loop(void)
                     faketype = !faketype;
                     break;
 
+                case SDLK_t:
+                    tapedeck_toggle(); /* listen to a cassette */
+                    break;
+
                 case SDLK_1:
                     if (kshift & KSH_CTRL)
                         timer_set_speed(CLOCKSPEED_1x);
@@ -922,6 +927,7 @@ void event_loop(void)
         case SDL_USEREVENT:
             /* Time to update the screen */
             refresh_screen(&rscreen, false);
+            tapedeck_poll();
             break;
         case SDL_QUIT:
             return; /* Return to main(), terminate */
@@ -929,6 +935,18 @@ void event_loop(void)
             break;
         }
     }
+}
+
+/* Main thread only.  NULL restores the title the window started with. */
+void screen_set_title(const char* title)
+{
+    static char* original;
+
+    if (!rscreen.window)
+        return;
+    if (!original)
+        original = SDL_strdup(SDL_GetWindowTitle(rscreen.window));
+    SDL_SetWindowTitle(rscreen.window, title ? title : original);
 }
 
 /*

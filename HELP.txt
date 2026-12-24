@@ -25,6 +25,8 @@ Options:
   -Cp, --printcmd cmd      set command to launch a print job (* = filename)
   -Fc, --casfile file      input file for cassette (CAS:)
   -Lc, --caslist file      read list of files for the cassette from a file
+  -Fw, --tape file.wav     decode a cassette recording into the casdir
+  -Dt, --taperecdir dir    also save audio heard with Alt-t as tapeNNNN.wav
   -e,  --console           enable console output device (PRC:)
   -Fe, --consolefile file  enable console output device to a file
        --detach            detach from console if run from a command line
@@ -49,3 +51,5 @@ The simulator supports the following hotkeys:
   Alt-m    dump memory as currently seen from the CPU
   Alt-u    dump underlying RAM only (even nonexistent)
   Alt-f    turn faketype on or off
+  Alt-t    listen to a cassette on the audio input (again to stop);
+           files appear in the casdir, ready for LOAD CAS:name

@@ -9,6 +9,7 @@ extern "C"
 #include "hostfile.h"
 #include "patchlevel.h"
 #include "screen.h"
+#include "tapedeck.h"
 #include "trace.h"
 #include "z80.h"
 
@@ -39,6 +40,7 @@ const char* program_name;
 static const char* tracefile = NULL;
 static const char* memfile = NULL;
 static const char* console_filename = NULL;
+static const char* tape_wav = NULL;
 
 /*
  * Read a two digit hex number from a string
@@ -137,6 +139,8 @@ static void load_sysfile(FILE* sysfile)
    "  -Fc, --casfile file      input file for cassette (CAS:)\n"
    "  -Lc, --caslist file      read list of files for the cassette from a file\n"
    "  -Dc, --casdir dir        set directory for named cassette files [= filedir]\n"
+   "  -Fw, --tape file.wav     decode a cassette recording into the casdir\n"
+   "  -Dt, --taperecdir dir    also save audio heard with Alt-t as tapeNNNN.wav\n"
    "  -e,  --console           enable console output device (PRC:)\n"
    "  -Fe, --consolefile file  enable console output device to a file\n"
    "       --detach            detach from console if run from a command line\n"
@@ -161,6 +165,8 @@ static void load_sysfile(FILE* sysfile)
    "  Alt-m    dump memory as currently seen from the CPU\n"
    "  Alt-u    dump underlying RAM only (even nonexistent)\n"
    "  Alt-f    turn faketype on or off\n"
+   "  Alt-t    listen to a cassette on the audio input (again to stop);\n"
+   "           files appear in the casdir, ready for LOAD CAS:name\n"
    "  Ctrl-Alt-1    Set cpu clockspeed to 3.0 MHz (original speed)\n"
    "  Ctrl-Alt-2    Set cpu clockspeed to 30 MHz (10x original speed)\n"
    "  Ctrl-Alt-3    Disable cpu clockspeed throttling\n"
@@ -254,6 +260,8 @@ static const struct path_option path_options[] = {
     {{"Fc", "-casfile"}, NULL, add_casfile},
     {{"Lc", "-caslist"}, NULL, add_caslist},
     {{"Dc", "-casdir"}, &cas_path, NULL},
+    {{"Fw", "-tape"}, &tape_wav, NULL},
+    {{"Dt", "-taperecdir"}, &taperec_path, NULL},
 };
 
 static int set_path(const char* opt, const char* what)
@@ -486,6 +494,9 @@ int main(int argc, char** argv)
 
     hostfile_init();
 
+    if (tape_wav)
+        tapedeck_load_wav(tape_wav);
+
     if (memfile && model != MODEL_ABC802) {
         fprintf(stderr, "WARNING: --memfile specified for a system "
                         "other than ABC802 - not possible\n");
@@ -550,6 +561,7 @@ int main(int argc, char** argv)
 #else
     event_loop(); /* Handling external events and screen */
 
+    tapedeck_shutdown(); /* finish any file being received */
     z80_quit = true;
     SDL_WaitThread(cpu_thread, NULL);
 
