@@ -3,7 +3,10 @@
 An emulator of the Swedish Luxor **ABC80** and **ABC802** computers from
 around 1980. This is a fork of
 [sasq64/abc80sim](https://github.com/sasq64/abc80sim) that builds and runs
-on the Mac.
+on the Mac. That project is in turn a light fork of H. Peter Anvin's
+[abc80sim](https://git.zytor.com/abc80/abc80sim/)
+([GitHub](https://github.com/hpax/abc80sim)), which he has maintained for
+many years and still develops.
 
 <img src="docs/screenshot.png" width="640"
      alt="The game Pinball running in the emulator in 40-column mode">
@@ -153,7 +156,9 @@ any web server that uses HTTPS. The live version is in the `gh-pages` branch.
 ## Credits and licence
 
 The emulator was written by Jonas Yngvesson around a Z80 emulator by David
-Gingold and Alec Wolman, and reworked by H. Peter Anvin. The SDL2 port and
+Gingold and Alec Wolman. H. Peter Anvin has maintained
+[abc80sim](https://git.zytor.com/abc80/abc80sim/) for many years and rewritten
+large parts of it; this fork descends from his version 3.4. The SDL2 port and
 WebAssembly support come from the project this was forked from. The sound
 timing builds on ideas from
 [abc80-pico](https://github.com/andersrcarlsson-stack/abc80-pico-public)
