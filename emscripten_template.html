@@ -14,6 +14,7 @@
       header a { color: var(--dark); }
       select, button { font: inherit; color: var(--dark); background: #f3ead3; border: 1px solid #8f7c55; border-radius: 5px; padding: 6px 12px; }
       button { cursor: pointer; box-shadow: 0 2px 0 #8f7c55; }
+      button[aria-pressed=true]:not([data-modifier]) { background: #d8c79d; }
       button:active { transform: translateY(2px); box-shadow: none; }
       button:disabled { opacity: .55; cursor: default; }
       #start { background: var(--orange); border-color: #8f3a14; box-shadow: 0 2px 0 #8f3a14; color: #1c0a02; font-weight: bold; }
@@ -42,6 +43,23 @@
       #knobs i { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #eee, #777 45%, #222); }
       #knobs i:nth-child(2) { width: 8px; height: 8px; align-self: flex-end; }
       @media (max-width: 640px) { #side { display: none; } #monitor { padding: 8px; } }
+
+      /* The keyboard: a grid with four columns to a normal key */
+      #keyboard { box-sizing: border-box; width: min(100% - 16px, 860px); margin: 0 auto 16px; padding: 12px 3% 16px; border-radius: 10px 10px 18px 18px;
+        background: linear-gradient(var(--light), var(--beige) 12%, #b9a477); box-shadow: 0 10px 28px #0006, inset 0 1px 0 #fff8; }
+      #keyboard[hidden] { display: none; }
+      #keys { display: grid; grid-template-columns: repeat(58, 1fr); grid-auto-rows: clamp(42px, 7.2vw, 56px); padding: 3px; border-radius: 5px; background: #17120e; }
+      #keyboard, #keys button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      #keys button { box-sizing: border-box; min-width: 0; margin: 1px; padding: 0 0 5px; border: 0; border-radius: 6px; font: clamp(11px, 2.6vw, 19px)/1.05 Arial, sans-serif; color: #1c1712;
+        background: linear-gradient(#f0e3c0, #ddcda4); box-shadow: inset 0 -5px 0 #a8966c, inset 0 0 0 1px #0003; white-space: pre-line; overflow: hidden; }
+      #keys button.two { font-size: clamp(10px, 2.2vw, 16px); }
+      #keys button.orange { font-size: clamp(6px, 1.35vw, 11px); background: linear-gradient(#e8703a, var(--orange)); box-shadow: inset 0 -5px 0 #963c16, inset 0 0 0 1px #0003; }
+      #keys button.arrow { font-size: clamp(12px, 2.6vw, 19px); }
+      #keys button.down { transform: translateY(2px); filter: brightness(.82); }
+      #keys button.on:not(#lock) { background: #ffc7a8; }
+      #lock::before { content: ""; display: block; width: 6px; height: 6px; margin: 0 auto 2px; border-radius: 50%; background: #4a1410; }
+      #lock.on::before { background: #ffe14a; box-shadow: 0 0 5px #ffe14a; }
+      @media (max-width: 640px) { #keyboard { width: 100%; padding: 8px 4px 12px; border-radius: 0; } #monitor { margin: 8px auto; } }
 
       #info { margin-top: 12px; }
       details { margin: 12px 0; }
@@ -90,6 +108,7 @@
       <button id="start" disabled>Starta</button>
       <button id="open" disabled>Öppna fil …</button>
       <button id="save" disabled>Spara fil</button>
+      <button id="showkeys">Tangentbord</button>
       <input id="file" type="file" accept=".bas,.bac,.txt" hidden>
       <span id="status" role="status">Hämtar …</span>
       <a id="source" href="https://github.com/kjepo/abc80sim">Källkod på GitHub</a>
@@ -110,12 +129,16 @@
       </div>
     </div>
 
+    <div id="keyboard" hidden><div id="keys"></div></div>
+
     <main>
       <div id="info"></div>
 
       <details open>
         <summary>Tangenter</summary>
         <p>Klicka på skärmen för att skriva på ABC80. Å, Ä och Ö fungerar som vanligt.</p>
+        <p>Knappen <b>Tangentbord</b> visar ABC80:s tangentbord, för telefon och surfplatta. Där gäller SHIFT
+          och CTRL nästa tangent: tryck på CTRL och sedan C för att avbryta ett program.</p>
         <table>
           <tr><td>Ctrl-C</td><td>Avbryt ett BASIC-program</td></tr>
           <tr><td>Cmd-V eller Ctrl-V</td><td>Klistra in text, till exempel ett program</td></tr>
@@ -229,7 +252,9 @@
           await sleep(500);
           check();
         }
-        canvas.focus();
+        canvas.focus({ preventScroll: true });
+        // On a phone, make room for both the screen and the keyboard
+        if (!$('keyboard').hidden) $('monitor').scrollIntoView({ behavior: 'smooth' });
         await until(() => rows(PROMPT) >= 1, 15);
       }
 
@@ -353,6 +378,133 @@
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         setStatus('Sparat som ' + link.download);
       }));
+
+      // The keyboard on the page.  A number is an empty space, in quarters of a
+      // normal key.  Two characters are those without and with SHIFT.
+      const KEYS = [
+        [2, '1!', '2"', '3#', '4¤', '5%', '6&', '7/', '8(', '9)', '0=', '+?', 'éÉ', '<>'],
+        ['LOCK', ...'qwertyuiopåü', 'RETURN'],
+        [1, 'CTRL', ...'asdfghjklöä', "'*", '←'],
+        [1, 'SHIFT', ...'zxcvbnm', ',;', '.:', '-_', 'SHIFT', '→'],
+        [11, ' '],
+      ];
+      const WIDTHS = { SHIFT: 6, RETURN: 6, ' ': 32 };
+      const CODES = { RETURN: 13, '←': 8, '→': 9 };
+      const NAMES = { ' ': 'Mellanslag', '←': 'Vänsterpil', '→': 'Högerpil' };
+      const modifiers = { SHIFT: false, CTRL: false, LOCK: true }; // commands are in upper case
+      const held = new Map(); // pointer -> what to do when it's lifted
+      let keysDown = 0;
+      let keysPressed = 0;
+
+      const key = (code) => { if (running) Module.ccall('web_key', null, ['number'], [code]); };
+      const showModifiers = () => {
+        for (const b of $('keys').querySelectorAll('[data-modifier]'))
+          b.classList.toggle('on', modifiers[b.dataset.modifier]);
+      };
+
+      function keyCode(name) {
+        if (name in CODES) return CODES[name];
+        const lower = name[0], upper = name[1] || name.toUpperCase();
+        const isLetter = lower.toUpperCase() === upper;
+        const c = modifiers.SHIFT || (modifiers.LOCK && isLetter) ? upper : lower;
+        const code = toABC(c).charCodeAt(0);
+        if (!modifiers.CTRL) return code;
+        return name === '<>' ? 127 : isLetter && name !== ' ' ? code & 31 : code;
+      }
+
+      // Press a key.  Returns what to do when it's released.
+      function press(button, name) {
+        button.classList.add('down');
+        if (name in modifiers) {
+          // SHIFT and CTRL can be held together with a key, or tapped before it
+          modifiers[name] = !modifiers[name];
+          const before = keysPressed;
+          showModifiers();
+          return () => {
+            button.classList.remove('down');
+            if (name !== 'LOCK' && keysPressed !== before) modifiers[name] = false;
+            showModifiers();
+          };
+        }
+        const time = performance.now();
+        key(keyCode(name));
+        keysDown++;
+        keysPressed++;
+        for (const m of ['SHIFT', 'CTRL'])
+          if (!$('keys').querySelector(`.down[data-modifier=${m}]`)) modifiers[m] = false;
+        showModifiers();
+        return async () => {
+          button.classList.remove('down');
+          // A quick tap must last long enough for ABC80 to notice
+          await sleep(50 - (performance.now() - time));
+          if (--keysDown === 0) key(-1);
+        };
+      }
+
+      KEYS.forEach((row, y) => {
+        let x = 1;
+        for (const name of row) {
+          if (typeof name === 'number') {
+            x += name;
+            continue;
+          }
+          const b = document.createElement('button');
+          const width = WIDTHS[name] || 4;
+          b.style.gridArea = `${y + 1} / ${x} / auto / span ${width}`;
+          x += width;
+          b.tabIndex = -1;
+          if (name === 'LOCK') {
+            b.id = 'lock';
+            b.textContent = 'UPPER\nCASE';
+          } else if (name === 'éÉ') {
+            b.textContent = 'É';
+          } else if (name.length === 2) {
+            b.textContent = name[1] + '\n' + name[0];
+            b.classList.add('two');
+          } else {
+            b.textContent = name.toUpperCase();
+          }
+          if (name in modifiers) b.dataset.modifier = name;
+          if (name in modifiers || name in CODES) b.classList.add('orange');
+          if (name === '←' || name === '→') b.classList.add('arrow');
+          if (name in NAMES) b.setAttribute('aria-label', NAMES[name]);
+          b.addEventListener('pointerdown', (e) => {
+            if (e.button) return;
+            e.preventDefault();
+            // iOS lets sound start, or start again, only on a touch
+            const audio = Module.SDL2?.audioContext;
+            if (audio && audio.state !== 'running') audio.resume();
+            held.get(e.pointerId)?.();
+            held.set(e.pointerId, press(b, name));
+            b.setPointerCapture(e.pointerId);
+          });
+          for (const end of ['pointerup', 'pointercancel', 'lostpointercapture'])
+            b.addEventListener(end, (e) => {
+              const release = held.get(e.pointerId);
+              held.delete(e.pointerId);
+              release?.();
+            });
+          $('keys').append(b);
+        }
+      });
+      showModifiers();
+      // Keep the focus on the screen, and iOS from magnifying or selecting
+      for (const name of ['mousedown', 'touchstart', 'contextmenu'])
+        $('keyboard').addEventListener(name, (e) => e.preventDefault(), { passive: false });
+
+      const showKeyboard = (show) => {
+        $('keyboard').hidden = !show;
+        $('showkeys').setAttribute('aria-pressed', show);
+      };
+      let choice = null;
+      try { choice = localStorage.getItem('keyboard'); } catch { /* not allowed */ }
+      // Shown from the start on phones and tablets
+      showKeyboard(choice ? choice === 'yes' : matchMedia('(pointer: coarse)').matches);
+      $('showkeys').addEventListener('click', () => {
+        const show = $('keyboard').hidden;
+        showKeyboard(show);
+        try { localStorage.setItem('keyboard', show ? 'yes' : 'no'); } catch { /* not allowed */ }
+      });
 
       // Let the browser handle Cmd-V/Ctrl-V, so that we get a paste event
       for (const name of ['keydown', 'keyup'])

@@ -713,6 +713,15 @@ EMSCRIPTEN_KEEPALIVE void web_type(const char* text)
     keyboard_paste_text(text);
 }
 
+/* Press a key, given its ABC80 code, or release it with a negative one */
+EMSCRIPTEN_KEEPALIVE void web_key(int code)
+{
+    if (code < 0)
+        keyboard_up();
+    else
+        keyboard_down(code);
+}
+
 /* Is text from web_type() still being typed? */
 EMSCRIPTEN_KEEPALIVE int web_typing(void)
 {

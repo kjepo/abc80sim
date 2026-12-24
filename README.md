@@ -13,7 +13,8 @@ many years and still develops.
 
 **[Try it in your browser](https://kjepo.github.io/abc80sim/)**, with nothing
 to install (the page is in Swedish). You can open your own `.bas` and `.bac` files
-there, and save your programs as `.bas` files.
+there, and save your programs as `.bas` files. On a phone or tablet you type on a
+picture of the ABC80 keyboard.
 
 ## Build it on a Mac
 
