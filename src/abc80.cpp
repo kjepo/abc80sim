@@ -32,7 +32,7 @@ extern "C"
 #endif
 
 static int z80_thread(void*);
-static double mhz = CLOCKSPEED_UNLIMITED;
+static double mhz = CLOCKSPEED_1x;
 
 static const char version_string[] = VERSION;
 const char* program_name;
