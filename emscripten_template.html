@@ -18,6 +18,7 @@
       button:active { transform: translateY(2px); box-shadow: none; }
       button:disabled { opacity: .55; cursor: default; }
       #start { background: var(--orange); border-color: #8f3a14; box-shadow: 0 2px 0 #8f3a14; color: #1c0a02; font-weight: bold; }
+      #paste { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
       #status { min-height: 1.2em; }
       #source { margin-left: auto; }
       main { max-width: 960px; margin: 16px auto; padding: 0 16px; }
@@ -109,6 +110,7 @@
       <button id="open" disabled>Öppna fil …</button>
       <button id="save" disabled>Spara fil</button>
       <button id="showkeys">Tangentbord</button>
+      <textarea id="paste" tabindex="-1" aria-hidden="true"></textarea>
       <input id="file" type="file" accept=".bas,.bac,.txt" hidden>
       <span id="status" role="status">Hämtar …</span>
       <a id="source" href="https://github.com/kjepo/abc80sim">Källkod på GitHub</a>
@@ -514,16 +516,30 @@
         try { localStorage.setItem('keyboard', show ? 'yes' : 'no'); } catch { /* not allowed */ }
       });
 
-      // Let the browser handle Cmd-V/Ctrl-V, so that we get a paste event
-      for (const name of ['keydown', 'keyup'])
+      // Let the browser handle Cmd-V/Ctrl-V, so that we get a paste event.
+      // Safari sends it only to a text field, so one has the focus meanwhile.
+      const pasteField = $('paste');
+      let pasteTimer = 0;
+      const endPaste = () => {
+        clearTimeout(pasteTimer);
+        pasteField.value = '';
+        if (document.activeElement === pasteField) canvas.focus({ preventScroll: true });
+      };
+      for (const name of ['keydown', 'keypress', 'keyup'])
         window.addEventListener(name, (e) => {
-          if (e.metaKey || (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v'))
-            e.stopImmediatePropagation();
+          const isV = e.key.toLowerCase() === 'v';
+          if (!e.metaKey && !(e.ctrlKey && !e.altKey && isV)) return;
+          e.stopImmediatePropagation();
+          if (name === 'keydown' && isV && document.activeElement === canvas) {
+            pasteField.focus({ preventScroll: true });
+            pasteTimer = setTimeout(endPaste, 500);
+          }
         }, true);
       window.addEventListener('paste', (e) => {
         const text = e.clipboardData.getData('text/plain');
         if (running && text) type(text.replace(/\r\n?/g, '\n'));
         e.preventDefault();
+        endPaste();
       });
 
       // "emu.js?v=...", where the version is added by web-version.cmake
