@@ -80,9 +80,10 @@ These are the ones you are most likely to need:
 
 **Key presses:** with `--realtype` a key is down for as long as you hold it,
 which games need. With `--faketype` every key press is very short, so that
-keys do not repeat wildly at high speed. The emulator uses `--faketype` when
-started at more than 12.5 MHz and `--realtype` otherwise. Option-F switches
-while it is running.
+keys do not repeat wildly at high speed. The emulator uses `--faketype` above
+12.5 MHz and `--realtype` otherwise, also when you change the speed while it is
+running, unless you choose one of them yourself. Option-F switches between
+them.
 
 ### Files and folders
 

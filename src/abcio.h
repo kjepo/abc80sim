@@ -52,6 +52,7 @@ extern uint8_t dart_pr_in(uint8_t port);
 extern void keyboard_down(int sym);
 extern unsigned int keyboard_up(void);
 extern bool faketype;
+extern bool faketype_auto;
 
 extern void abc802_vsync(void);
 

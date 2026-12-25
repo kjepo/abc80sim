@@ -338,7 +338,6 @@ int main(int argc, char** argv)
     bool detach = false;
     bool color = true;
     bool console = false;
-    bool faketype_set = false;
     SDL_Thread* cpu_thread;
 
     attach_console();
@@ -408,10 +407,10 @@ int main(int argc, char** argv)
                 set_speed(LONG_ARG());
             } else if (!strcmp(optstr, "faketype")) {
                 faketype = enable;
-                faketype_set = true;
+                faketype_auto = false;
             } else if (!strcmp(optstr, "realtype")) {
                 faketype = !enable;
-                faketype_set = true;
+                faketype_auto = false;
             } else {
                 if (set_path(optstr - 1, *option++)) {
                     fprintf(stderr, "%s: unknown option: --%s\n", program_name,
@@ -480,15 +479,6 @@ int main(int argc, char** argv)
             }
         }
     }
-
-    bool limit_speed;
-    if (mhz <= 0.001 || mhz >= 1.0e+6) {
-        limit_speed = false;
-    } else {
-        limit_speed = true;
-    }
-    if (!faketype_set)
-        faketype = !limit_speed || ((1000.0 / mhz) < 1000.0 / 12.5);
 
     /* If no --casdir has been given, default to --filedir */
     if (!cas_path)

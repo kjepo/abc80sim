@@ -21,13 +21,13 @@ static uint8_t keyb_fakedata;
 
 /* Fake minimal-touch input */
 bool faketype;
+bool faketype_auto = true; /* Let the CPU speed decide */
 
-static int keyb_intack_fake(struct z80_irq* irq);
+static int keyb_intack_80(struct z80_irq* irq);
 static struct z80_irq* keyb_irq;
 
-static struct z80_irq keyb_irq_80 = IRQ(IRQ80_PIOA, NULL, NULL, NULL);
-static struct z80_irq keyb_irq_fake =
-    IRQ(IRQ80_PIOA, keyb_intack_fake, NULL, NULL);
+static struct z80_irq keyb_irq_80 =
+    IRQ(IRQ80_PIOA, keyb_intack_80, NULL, NULL);
 static struct z80_irq keyb_irq_800 = IRQ(IRQ800_DARTB, NULL, NULL, NULL);
 
 static inline uint8_t abc800_mangle_port(uint8_t port)
@@ -180,7 +180,8 @@ static unsigned int get_key(void)
     return rv;
 }
 
-static int keyb_intack_fake(struct z80_irq* irq)
+/* Always prepare the fake keystroke, as faketype can change at any time */
+static int keyb_intack_80(struct z80_irq* irq)
 {
     unsigned int data = get_key();
 
@@ -492,7 +493,7 @@ void io_init(void)
         do_in = abc80_in;
         keyb_data = 0;
         abc80_cas_init();
-        keyb_irq = faketype ? &keyb_irq_fake : &keyb_irq_80;
+        keyb_irq = &keyb_irq_80;
         break;
     case MODEL_ABC802:
         do_out = abc802_out;

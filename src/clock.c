@@ -65,6 +65,13 @@ void timer_set_speed(double mhz)
         tstate_per_ns = mhz / 1000.0;
     }
 
+    /*
+     * The ABC80 repeats a key that is held down, timed by the CPU, so at
+     * high speed an ordinary key press would give a whole row of characters
+     */
+    if (faketype_auto)
+        faketype = !limit_speed || mhz > 12.5;
+
     /* Limit polling to once every μs simulated time */
     poll_tstate_period = 1000 * ns_per_tstate;
     if (!limit_speed || poll_tstate_period > MAX_TSTATE_PERIOD)
