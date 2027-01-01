@@ -781,7 +781,23 @@ Vêø(#  `É¡ÒB  ¡ÒT2 ’Œ6∑ Ñ jÜÅ¡ÒT ¡’∫,√ì   ÇŸ∫të∞ÜÑ+∫à¡ÒZT ’«c È∫
 1920 GOTO 1860
 1930 CLOSE 1% : ONERRORGOTO 0 : IF ERRCODE=34 THEN RETURN
 1940 ; : ; "Det blev: ERROR";ERRCODE : ; CHR$(7%) : RETURN10 PRINT "10"
-20 GOTO 101 REM ++++++++++++++++++++++++++++++++
+20 GOTO 1010 REM Fill the screen memory with blinking spaces
+20 FOR I%=0% TO 1023%
+30 POKE 31744%+I%,160%
+40 NEXT I%
+50 GET A$
+10 IF PEEK(65054%)+PEEK(65055%)*256>50208 ; "F|r lite minne!" : END
+20 FOR I%=50208% TO 50370% : READ D% : POKE I%,D% : NEXT I%
+30 Z%=CALL(50208%)
+40 END
+50 DATA 237,115,195,196,33,195,196,17,57,1,25,56,55,237,114,48,51,42,195,196,229,33,195,196,17,196,196,1
+60 DATA 12,0,54,0,237,176,225,34,195,196,42,32,254,34,197,196,33,208,196,34,32,254,205,102,196,237,123,195
+70 DATA 196,42,197,196,34,32,254,175,50,53,254,201,215,131,33,0,0,34,200,196,17,0,4,205,155,196,242,148
+80 DATA 196,42,200,196,17,0,124,25,54,160,58,7,254,183,32,31,42,200,196,35,34,200,196,17,0,4,205,155,196
+90 DATA 250,117,196,33,202,196,205,165,196,201,183,237,82,224,124,238,128,201,24,176,229,205,2,0,50,199
+100 DATA 196,225,17,199,196,1,1,0,24,0,229,197,213,33,0,0,229,17,194,196,195,56,0,184
+10 POKE 65408%,33%,0%,124%,17%,1%,124%,1%,255%,3%,54%,160%,237%,176%,201% : Z%=CALL(65408%)
+1 REM ++++++++++++++++++++++++++++++++
 2 REM ! Program ....   JULGRAN
 3 REM ! Utg}va  1.0    83-05-31
 4 REM ! av (c) Patrik Eveborn
@@ -2517,3 +2533,232 @@ Z Äø( 2Äd Üá√   ÅŸ∫n Üäx ÖÀ'<More>ª;:Üê¬ÚA\Åæ                          
 134 B3%=B1% : B4%=B2%
 135 SETDOT B4%,A% : CLRDOT B1%,A% : B1%=B3% : B2%=B4%
 136 GOTO 72
+1 REM Ins{nd av Thomas Andersson <3917>    1985-04-30 18.17.41
+100 REM +-----------------------------+
+110 REM !    V I R R E                !
+120 REM !    =========                !
+130 REM ! (c) 1980-01-15 Per Lindberg !
+135 REM ! *** The mad programmer ***  !
+140 REM ! Modifierat f|r ABC 806      !
+150 REM ! 1985-04-28 Thomas Andersson !
+170 REM !                             !
+180 REM +-----------------------------+
+181 ! Programmet {r inte fullst{ndigt konverterat f|r ABC806. Vad jag kan se
+182 ! s} ligger OUT:ar kvar i programmet. Dvs s}dana instruktioner som ger
+183 ! ljud i ABC80. De verkar dock inte ge n}gon skadlig effekt vad jag kan se.
+185 ! Programmet fungerar p} ABC806, ABC802. Man kan dock enkelt {ndra det
+186 ! s} att det funkar p} ABC800 C. Ta d} bort bara WIDTH instruktionen.
+187 ! Det kommer dock alldrig att fungera p} ABC800 M.
+188 ! Bo Kullmar 1985-05-01
+189 WIDTH 40. : INTEGER : NO EXTEND 
+190 ; CHR$(12) RED CUR(10,10) 'F|r hj{lp skriv "?"';
+200 DATA "                              "
+210 DATA "   hwg}    `w5   z{   `w5   z{"
+220 DATA "    o{%     o5   *    o5   *"
+230 DATA "   |~|4    ~}   h4   ~}   h4"
+240 DATA "   ??5       j5      j5"
+250 DATA "   555       j5      j5"
+260 DATA "   555       j5      j5"
+270 DATA "   555       j5      j5"
+280 DATA "   !oo%!    ?o   *%   o?   jo%"
+290 DATA "    jj      5j  `&j    j5   jj"
+300 DATA "    jj     j j   )z    ji   j""4"
+310 DATA "    jj     z j   ""j    j`5  j 5"
+320 DATA "    .*$      .    .    .    .(%"
+330 DATA "                                 "
+340 DATA "            j{0   wu   j{0   wu"
+350 DATA "            j?    %   j?    %"
+360 DATA "            ~}   h4   ~}   h4"
+370 DATA "               j5      j5"
+380 DATA "               j5      j5"
+390 DATA "               j5      j5"
+400 DATA "               j5      j5"
+410 DATA "            oo   *%   o?   j/5"
+420 DATA "            jj        j""d  j 5"
+430 DATA "            6j   hk    j8!  j j"
+440 DATA "            5j   uj    j""   j j0"
+450 DATA "            -*$   *$   *$   *$"
+460 DATA "                            "
+470 DATA "   hwg}      `<<t       pp0"
+480 DATA "    o%      ""~7      *}y?"
+490 DATA "   |~|4     pzp0      k!"
+500 DATA "   ??5     5     5"
+510 DATA "   555     555     775"
+520 DATA "   555     555     555"
+530 DATA "   555     555     555"
+540 DATA "   !oo%!     %5!     %55"
+550 DATA "    jj        jj        kk!"
+560 DATA "    jj        jj        jj"
+570 DATA "    jj        jj        jj"
+580 DATA "    .*$       .j        jj"
+590 DATA "               ""!       .""!"
+600 DATA "                            "
+610 DATA "   h}      `||t       pp0"
+620 DATA "    o%      ""7      *?"
+630 DATA "   |~|4     pzp0      k!"
+640 DATA "   ??5     5     5"
+650 DATA "   555     555     775"
+660 DATA "   555     555     555"
+670 DATA "   555     555     555"
+680 DATA "   !oo%!     %5!     %55"
+690 DATA "    jj        jj        kk!"
+700 DATA "    jj        jj        jj"
+710 DATA "    jj        jj        jj"
+720 DATA "    .*$       .j        jj"
+730 DATA "               ""!       .""!"
+740 DATA "                       hwg}"
+750 DATA "             hwg}       o{%      hwg}"
+760 DATA "   `<<t       o%      |~|4      o%"
+770 DATA "   ""~7      |~|4    `%5e     |~|4"
+780 DATA "   x~|0     ??5    j 5j     ??5"
+790 DATA "   ??5    `%5e    5 5 5    555"
+800 DATA "   555    j 5j    % 5 %    555"
+810 DATA "   555    * 5*      oo%      555"
+820 DATA "   555      oo%       jj       !oo%!"
+830 DATA "   !oo%!      jj        jj        jj"
+840 DATA "   `&""d       jj        jj        jj"
+850 DATA "   ""d`&       jj        jj        jj"
+860 DATA "    .*$       .*$                 .*$"
+870 DATA ""
+880 DATA "                      `.m        `.m"
+890 DATA "   hwg}      hwg}     6ho}     8iwg}"
+900 DATA "    o%       o%     u o%     e o%"
+910 DATA "   `~5     t     *}~|4    *}~|4"
+920 DATA "   75     75     #?5     #?5"
+930 DATA "   555     555      55      55"
+940 DATA "   555     555      55      55"
+950 DATA "   55%     %55      55      55"
+960 DATA "   5oo%       oo%5      oo%!      oo%!"
+970 DATA "   9!j        j )1      jj        jj"
+980 DATA "   ""dj        j`&       jj        jj"
+990 DATA "    #j        j""!       jj        jj"
+1000 DATA "     *$       .         .*$       .*$"
+1010 DATA ""
+1020 DIM G$(21,13)=7
+1030 FOR I=0 TO 12 : READ A$
+1040   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1050   FOR J=0 TO 3
+1060     G$(3-J,I)=MID$(A$,11+J*5,6)
+1070   NEXT J 
+1080   G$(0,I)=RIGHT$(G$(0,I),3)
+1090 NEXT I 
+1100 FOR I=0 TO 12 : READ A$
+1110   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1120   FOR J=0 TO 3
+1130     G$(J+4,I)=MID$(A$,12+J*5,7)
+1140   NEXT J 
+1150   G$(4,I)="  "+LEFT$(G$(4,I),4)
+1160 NEXT I 
+1170 FOR I=0 TO 13 : READ A$
+1180   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1190   FOR J=0 TO 2
+1200     G$(J+8,I)=MID$(A$,3+J*10,7)
+1210 NEXT J : NEXT I 
+1220 FOR I=0 TO 13 : READ A$
+1230   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1240   FOR J=0 TO 2
+1250     G$(13-J,I)=MID$(A$,3+J*10,6)
+1260 NEXT J : NEXT I 
+1270 FOR I=0 TO 13 : READ A$
+1280   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1290   FOR J=0 TO 2
+1300     G$(14+J,I)=MID$(A$,3+J*10,7)
+1310 NEXT J : NEXT I 
+1320 FOR I=0 TO 13 : READ A$
+1330   IF LEN(A$)<40 A$=A$+SPACE$(40-LEN(A$))
+1340   FOR J=0 TO 3
+1350     G$(17+J,I)=MID$(A$,3+J*10,6)
+1360 NEXT J : NEXT I 
+1370 FOR I=0 TO 20 : FOR J=0 TO 13
+1380     IF LEN(G$(I,J))<7 G$(I,J)=G$(I,J)+SPACE$(7-LEN(G$(I,J)))
+1390     IF J=13 G$(I,J)=LEFT$(G$(I,J),6)
+1400 NEXT J : NEXT I 
+1410 ; CHR$(12); : FOR I=0 TO 23 : ; CUR(I,0) CHR$(151); : NEXT I 
+1420 Y=5 : X=15
+1430 S=0 : A=8 : GOSUB 1890
+1440 REM +-------------------------+
+1450 REM !  M A I N   L O O P      !
+1460 REM +-------------------------+
+1470 REM ** RANDOM ? **
+1480 IF R=0 GOTO 1530 ELSE IF SYS(5.)>0. THEN R=0 : GOTO 1530
+1490 A1=INSTR(1,"ADWX",A$) : IF A1 IF RND>.3 GOTO 1540
+1500 A$=MID$("ADXW12345 ",1+9*RND,1)
+1510 GOTO 1540
+1520 REM ** NORMAL ! **
+1530 ; CYA CUR(0,0); : GET A$ : IF ASCII(A$)>63 A$=CHR$(ASCII(A$) AND 95)
+1540 A=1+INSTR(1,"$H?RADXWS4 1253",A$)
+1550 ON A GOTO 1480,5000,2010,2010,1990,1570,1590,1610,1630,1650,1670,1730,1770,1790,1810,1840
+1560 REM +----- LOOP-STYRNING -----+
+1570 IF X<4 GOSUB 1940 : GOTO 1480 ELSE IF S=2 GOSUB 1950
+1580 X=X-2 : FOR N=1 TO 4 : A=N-N/4*4 : GOSUB 1890 : NEXT N : S=1 : GOTO 1480
+1590 IF X>29 GOSUB 1940 : GOTO 1480 ELSE IF S=1 GOSUB 1950
+1600 X=X+2 : FOR N=1 TO 4 : A=4+N-N/4*4 : GOSUB 1890 : NEXT N : S=2 : GOTO 1480
+1610 IF Y>9 GOTO 1480 ELSE IF S GOSUB 1940
+1620 FOR N=1 TO 3 : A=8+N+3*(N=3) : Y=Y-(N=3) : GOSUB 1890 : NEXT N : GOTO 1460
+1630 IF Y<1 GOTO 1480 ELSE IF S=0 GOSUB 1970
+1640 Y=Y-1 : FOR N=0 TO 2 : A=11+N : GOSUB 1890 : NEXT N : S=-1 : GOTO 1460
+1650 IF S GOSUB 1940
+1660 GOTO 1480
+1670 IF S GOSUB 1940
+1680 FOR N=0 TO 3+3*RND : I=1+6*RND : ON I GOTO 1710,1710,1690,1690,1690,1690,1690
+1690   I=11+25*RND : FOR M=0 TO (37-I)/5
+1700   FOR J=0 TO I : P1=INP(5.) : NEXT J : OUT 6,0 : NEXT M : GOTO 1720
+1710   FOR J=0 TO 110 : OUT 6,-1+4*I : NEXT J : OUT 6,0
+1720 FOR J=0 TO 200 : NEXT J : NEXT N : GOTO 1480
+1730 IF S GOSUB 1940
+1740 FOR A=14 TO 16 : IF A=15 A=16
+1750 GOSUB 1890 : NEXT A 
+1760 OUT 6,0 : OUT 6,137 : A=8 : GOSUB 1890 : GOTO 1480
+1770 IF S GOSUB 1940
+1780 A=17 : GOSUB 1890 : A=8 : GOSUB 1890 : GOTO 1480
+1790 IF S GOSUB 1940
+1800 A=18 : GOSUB 1890 : A=8 : GOSUB 1890 : GOTO 1480
+1810 IF S GOSUB 1940
+1820 FOR N=0 TO 1 : A=19 : GOSUB 1890 : A=20 : GOSUB 1890 : NEXT N 
+1830 A=19 : GOSUB 1890 : A=8 : GOSUB 1890 : GOTO 1480
+1840 IF S GOSUB 1940
+1850 A=14 : GOSUB 1890 : A=8 : GOSUB 1890 : GOTO 1480
+1860 REM +-------------------------+
+1870 REM !  END OF MAIN LOOP       !
+1880 REM +-------------------------+
+1890 FOR I=0 TO 13
+1900   ; GGRN CUR(Y+I,X) " " G$(A,I) " ";
+1910 NEXT I 
+1920 FOR ].=0. TO 200. : NEXT ]. 
+1930 RETURN 
+1940 IF S=-1 A=-4*(RND>.5) : GOSUB 1890
+1950 IF S A=8 : GOSUB 1890 : S=0
+1960 RETURN 
+1970 IF S=0 A=-4*(RND>.5) : GOSUB 1890
+1980 A=13 : GOSUB 1890 : S=-1 : RETURN 
+1990 IF SYS(5.)>0 THEN 1990 ELSE R=-1 : GOTO 1480
+2000 REM +------HJ[LP------------+
+2010 ; CHR$(12);
+2020 ; GRN CUR(0,0) "V I R R E" TAB(27) "PL-80"
+2030 ; GRN CUR(1,0) '=========='
+2040 ; YEL CUR(0,22) "The mad programmer";
+2050 ; YEL CUR(1,22) "strikes again!!"
+2060 ; 
+2070 ; YEL 'Du kan styra gubben upp}t, ned}t,'
+2080 ; YEL '}t v{nster och }t h|ger med knapparna:'
+2090 ; 
+2100 ; RED '            W'
+2110 ; RED '          A S D'
+2120 ; RED '            X'
+2130 ; YEL '                         opp'
+2140 ; YEL 'Om du vill f} honom att h   a,'
+2150 ; YEL 'tryck p} <mellanslag>. Tangenten "S"'
+2160 ; YEL 'st{ller honom rakt fram.'
+2170 ; GRN 'Tangenterna "1" t.o.m. "5" inneh}ller' : ; GRN 'n}gra olika |verraskningar.'
+2180 ; YEL 'Kommandot "R" f}r honom att sk|ta sig'
+2190 ; YEL 'sj{lv, tills du trycker p} n}gon annan'
+2200 ; YEL 'tangent.'
+2210 ; RED 'Kommandot "$" avslutar'
+2220 ; GRN '"?" och "H" ger denna hj{lpsida.'
+2230 ; 
+2240 ; YEL 'Tryck p} <RETURN>, s} forts{tter vi.' CHR$(151,8);
+2250 INPUT LINE A$
+2260 ; CHR$(12); : FOR I=0 TO 23 : ; YEL CUR(I,0) CHR$(151); : NEXT I 
+2270 GOTO 1420
+5000 WIDTH 80
+5010 CHAIN 'NUL:'
